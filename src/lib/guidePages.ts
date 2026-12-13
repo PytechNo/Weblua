@@ -1029,7 +1029,7 @@ print(table.concat(squares, ", "))`,
         heading: "Share and keep your code",
         text: [
           "Copy link shares the files, entry file, and Lua version. Copy iframe embed opens the same project in an iframe for a blog or tutorial. Preset Input and any previous output stay in the browser where you ran the project. If your code calls `io.read`, put sample input and expected output next to the link or embed so readers know what to enter.",
-          "Before publishing, open the link or the page containing the iframe in a fresh profile. You can use a local profile or a [separate Chrome desktop](https://cloudbrowser.tv/browser-in-browser#browser-profiles). Run once with Input empty. Then enter the example input and rerun to check that it produces the documented output.",
+          "Before publishing, open the link or the page containing the iframe in a private window. Run once with Input empty, then enter the example input and rerun to check that it produces the documented output.",
           "Code on this page isn't saved between visits. The [playground](/playground) keeps a draft and named projects in your browser and works offline once loaded."
         ]
       }
