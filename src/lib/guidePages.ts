@@ -1028,7 +1028,9 @@ print(table.concat(squares, ", "))`,
       {
         heading: "Share and keep your code",
         text: [
-          "Copy link puts the whole project in the URL, so whoever opens it sees the same files. Copy embed gives an iframe for a blog or tutorial. Code on this page isn't saved between visits; the [playground](/playground) keeps a draft and named projects in your browser, and works offline once loaded."
+          "Copy link shares the files, entry file, and Lua version. Copy iframe embed opens the same project in an iframe for a blog or tutorial. Preset Input and any previous output stay in the browser where you ran the project. If your code calls `io.read`, put sample input and expected output next to the link or embed so readers know what to enter.",
+          "Before publishing, open the link or the page containing the iframe in a private window. Run once with Input empty, then enter the example input and rerun to check that it produces the documented output.",
+          "Code on this page isn't saved between visits. The [playground](/playground) keeps a draft and named projects in your browser and works offline once loaded."
         ]
       }
     ],
