@@ -15,9 +15,30 @@ only make sense with a partial Roblox engine behind them are out of scope.
 - Anything heavy (formatter, analysis) is lazy-loaded so the first paint and the
   first run stay fast.
 
-Work in the order below. Each phase builds on the previous one.
+The numbered phases below build on each other. Follow them in order.
 
----
+<!-- duskboard:start: Duskboard keeps this part in step with the board. Tick boxes, or edit a title, status or item, and the board follows. Write anything else outside it. -->
+
+## Get Weblua linked where Luau developers are <!-- duskboard:task a0c9424c-1ea6-4acf-893c-56b560f685e7 908801 0 o4c026d o9ca981 -->
+Status: To do
+- [ ] Post on the Roblox DevForum (Community Resources), the Luau repo's Show and tell, and r/robloxgamedev
+- [ ] Open an issue asking luau.org (luau-lang/site) for a community-tools page that links Weblua
+
+## Test Weblua on real iPhone and Android phones <!-- duskboard:task d5f89a75-bc7a-4796-90d4-06229f78edc8 82a5d9 0 -->
+Status: To do
+
+## Shrink the Luau type checker download <!-- duskboard:task d6fefb89-ee32-4b1a-aee1-2695dece60c3 b79a5f 0 -->
+Status: To do
+
+## Add a type solver toggle <!-- duskboard:task d430fc83-c8d8-4b33-9986-1e17641129a1 e87092 0 -->
+Status: To do
+
+## Format Lua 5.5 once StyLua supports it <!-- duskboard:task 8140844c-24a9-4103-b240-4ae57f56b69f dfbd84 0 -->
+Status: To do
+
+<!-- duskboard:end -->
+
+## Roadmap details and test results
 
 ### 1. Lezer grammar for Lua 5.1–5.5 and Luau
 Replace the CM5-era `@codemirror/legacy-modes/mode/lua` stream mode. It does not
@@ -113,7 +134,7 @@ One per-version data source feeds completion and hover. Versions differ:
   button. Applied as a minimal edit so undo and the cursor survive.
 - [x] Choose StyLua's syntax per flavor; show a notice (not a silent no-op) when
   the source does not parse.
-- [ ] Lua 5.5: StyLua 2.5.2 has no 5.5 mode, so 5.5 files format as 5.4 and
+- Lua 5.5: StyLua 2.5.2 has no 5.5 mode, so 5.5 files format as 5.4 and
   5.5-only syntax (`global`) gets a notice. Switch when StyLua adds 5.5.
   Checked 2026-10-31: StyLua 2.6.0 still has no 5.5 mode.
 
@@ -153,7 +174,7 @@ build of `Luau.Analysis` and tracking upstream releases.
 - [x] **Typed modules example**: a module exporting types and a typed table that
   `main.luau` requires, with a commented-out call the checker rejects (a test
   uncomments it).
-- [ ] **Download size**: the package build is 1.7 MB gzip against the spike's 713 KB
+- **Download size**: the package build is 1.7 MB gzip against the spike's 713 KB
   `-Oz` build. Switching to an owned `-Oz` build would save ~1 MB on the first Luau
   load, at the cost of owning the build. The package's require hooks are internal
   API, which is also why it is pinned to an exact version.
@@ -175,10 +196,10 @@ build of `Luau.Analysis` and tracking upstream releases.
   JSON-LD, the manifest, and the `/playground` route description mention type
   checking. The landing page has a comparison table against play.luau.org and Roblox
   Studio, dated, that also says where those tools are the better choice.
-- [ ] **Community posts**: Roblox DevForum (Community Resources), the Luau repository's
+- **Community posts**: the Roblox DevForum (Community Resources), the Luau repository’s
   Show and tell discussions, and r/robloxgamedev. Drafts in `docs/launch-posts.md`.
   Post only once the type checker is deployed.
-- [ ] **Ask luau.org to link Weblua**: the site (luau-lang/site) has no community-tools
+- **luau.org proposal**: the site (luau-lang/site) has no community-tools
   page today, so the request is an issue proposing one. Draft in the same file.
 
 ---
@@ -192,7 +213,7 @@ build of `Luau.Analysis` and tracking upstream releases.
 - [x] **Compiler options for runs**: luau-web takes source only, so the only lever
   is the `--!optimize` hot comment, which it honors. Runs default to level 1. Both
   are pinned by tests in `luauExecution.test.ts`. The debug level cannot change.
-- [ ] **Type solver toggle**: the analysis wasm contains both solvers (the
+- **Type solver toggle**: the analysis wasm contains both solvers (the
   `LuauSolverV2` flag is in the binary), but `@luau-rs/luau` exposes no way to set
   it. Ask upstream for a solver option, or get it with an owned build (see the
   download-size item in 6). Checked 2026-10-31: 0.739.0 is still the latest release.
@@ -262,7 +283,7 @@ What the pages above us do differently:
   These target "run lua in browser" (15 impressions) and "execute luau" (10). Expect
   a small effect: Google describes headings as helping it understand a page, not as a
   strong ranking factor.
-- [ ] **Links from where the audience is** (76% of clicks are desktop; Roblox
+- **Links from where the audience is** (76% of clicks are desktop; Roblox
   developers): this is the open community-posts and luau.org items in 7. luau-web,
   which ranks #4–#7, has a DevForum Community Resources post (Sep 2025) behind it.
   seaofvoices/awesome-luau lists npm packages only, so it is not an option.
@@ -379,7 +400,7 @@ Work through the following in priority order:
   output sit side by side from 640 px wide, stack in narrow embeds at least
   560 px tall (the homepage hero), and become tabs in narrow, short ones.
   Checked at 320 × 300, 534 × 680, 700 × 360, and 960 × 220.
-- [ ] **Validate on real iPhone and Android devices**: check keyboard opening and
+- **Validate on real iPhone and Android devices**: check keyboard opening and
   dismissal, Run/Stop access, caret visibility, touch selection, autocomplete,
   scrolling, and portrait/landscape transitions. Viewport screenshots alone do
   not verify these behaviors.
