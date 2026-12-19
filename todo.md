@@ -17,7 +17,7 @@ only make sense with a partial Roblox engine behind them are out of scope.
 
 The numbered phases below build on each other. Follow them in order.
 
-<!-- duskboard:start: Duskboard keeps this part in step with the board. Tick boxes, or edit a title, status or item, and the board follows. Write anything else outside it. -->
+<!-- duskboard:start v2 board=e6ce7bb941ef: Duskboard keeps this part in step with the board. Tick boxes, or edit a title, status or item, and the board follows. Write anything else outside it. -->
 
 ## Get Weblua linked where Luau developers are <!-- duskboard:task a0c9424c-1ea6-4acf-893c-56b560f685e7 908801 0 o4c026d o9ca981 -->
 Status: To do
