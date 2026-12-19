@@ -1,6 +1,6 @@
 import { ArrowRight, Check, ChevronLeft, ChevronRight, Code2, Pause, Play, RotateCcw, Sparkles, X } from "lucide-react";
 import { createContext, type CSSProperties, useEffect, useMemo, useRef, useState } from "react";
-import { ALL_PASSED, exerciseId, exerciseTask } from "../lib/articles";
+import { exerciseId, exerciseTask } from "../lib/articles";
 import type { ArticlePage, Exercise, Lookup, Quiz, Trace, TraceValue } from "../lib/articleTypes";
 import { type TraceFrame, traceStates } from "../lib/trace";
 import { Inline, LuaCode } from "./Code";
@@ -484,10 +484,10 @@ export function LessonWorkspace({ page, example, view, onView, onOutput }: Lesso
       if (event.origin !== window.location.origin || event.source !== exerciseFrame.current?.contentWindow) return;
       const data: unknown = event.data;
       if (typeof data !== "object" || data === null) return;
-      const { type, output } = data as { type?: unknown; output?: unknown };
+      const { type, output, status: runStatus, passedChecks } = data as { type?: unknown; output?: unknown; status?: unknown; passedChecks?: unknown };
       if (type !== "weblua:run" || typeof output !== "string") return;
       onOutput(output);
-      const passed = output.includes(ALL_PASSED);
+      const passed = runStatus === "ok" && !!page.exercise && passedChecks === page.exercise.checks.length;
       const status = passed ? "passed" : "failed";
       if (!results.current.has(status)) {
         results.current.add(status);
@@ -497,7 +497,7 @@ export function LessonWorkspace({ page, example, view, onView, onOutput }: Lesso
     };
     window.addEventListener("message", onMessage);
     return () => window.removeEventListener("message", onMessage);
-  }, [page.slug, onOutput]);
+  }, [page.slug, page.exercise, onOutput]);
 
   const startOver = () => {
     if (!window.confirm("Start over? This puts the starting code back.")) return;

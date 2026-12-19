@@ -1662,10 +1662,12 @@ body[data-theme="light"] .proof-logos li {
 }
 
 .project-library {
-  position: absolute;
-  z-index: 20;
-  top: calc(100% + 8px);
-  left: 10px;
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  color: var(--text);
+  max-height: 85dvh;
+  overflow: auto;
   width: min(420px, calc(100vw - 48px));
   padding: 12px;
   border: 1px solid var(--border-strong);
@@ -2530,35 +2532,18 @@ body[data-theme="light"] .proof-logos li {
   color: var(--danger);
 }
 
-/* A first-visit card floating over the workspace's bottom-right corner, so it
-   costs the layout nothing. Once dismissed, index.html's pre-paint script keeps
-   it hidden; crawlers keep no storage, so they always get the text. */
+/* Keep the introduction below the full-height editor and output. */
 .playground-about {
-  position: fixed;
-  /* The workspace's 14px padding plus 12px, so it sits inside the output pane. */
-  right: 26px;
-  bottom: 26px;
-  z-index: 10;
-  width: min(400px, calc(100vw - 36px));
-  max-height: calc(100svh - 96px);
-  overflow: auto;
-  padding: 18px 20px 20px;
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius);
-  background: var(--surface);
-  box-shadow: var(--shadow-card), var(--shadow-pop);
+  max-width: 860px;
+  margin: 0 auto;
+  padding: 32px 24px;
   color: var(--muted);
-  font-size: 13px;
+  font-size: 15px;
   line-height: 1.6;
-}
-
-body[data-about-dismissed] .playground-about {
-  display: none;
 }
 
 .playground-about h2 {
   margin: 0 0 8px;
-  padding-right: 40px;
   color: var(--text);
   font-size: 15px;
   line-height: 1.35;
@@ -2572,14 +2557,6 @@ body[data-about-dismissed] .playground-about {
 
 .playground-about p:last-of-type {
   margin-bottom: 0;
-}
-
-.playground-about-close {
-  position: absolute;
-  top: 12px;
-  right: 12px;
-  width: 30px;
-  height: 30px;
 }
 
 .playground-about a {
@@ -2739,7 +2716,6 @@ body[data-about-dismissed] .playground-about {
   }
 
   .project-library {
-    left: 8px;
     width: calc(100% - 16px);
   }
 
@@ -2759,16 +2735,7 @@ body[data-about-dismissed] .playground-about {
   }
 
   .playground-about {
-    position: relative;
-    right: auto;
-    bottom: auto;
-    width: auto;
-    max-height: none;
-    border: 0;
     border-top: 1px solid var(--border);
-    border-radius: 0;
-    background: none;
-    box-shadow: none;
   }
 
   .editor-workbench {
@@ -2959,8 +2926,59 @@ body[data-about-dismissed] .playground-about {
   cursor: pointer;
 }
 
-.compact-menu-button {
+.compact-bar .compact-menu-button {
   margin-left: auto;
+  width: auto;
+  padding-inline: 10px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.compact-tool-action {
+  flex: none;
+  padding-inline: 12px;
+}
+
+.project-library::backdrop {
+  background: rgb(5 9 27 / 45%);
+}
+
+.project-save-form label {
+  display: grid;
+  gap: 10px;
+  font-weight: 600;
+}
+
+.project-save-form input,
+.notice input {
+  min-width: 0;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-strong);
+  background: var(--surface-2);
+  color: var(--text);
+  padding: 10px;
+}
+
+.linked-actions,
+.result-note {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 4px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.linked-actions span {
+  overflow-wrap: anywhere;
+}
+
+.linked-actions .button,
+.result-note .button {
+  height: 30px;
+  padding-inline: 8px;
 }
 
 .embed-brand {
@@ -5622,8 +5640,15 @@ body[data-about-dismissed] .playground-about {
   text-decoration-style: solid;
 }
 
+.pane-title, .save-status {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .save-status {
-  flex: 0 0 auto;
+  flex: 0 1 auto;
+  max-width: 250px;
   color: var(--muted-2);
   font-size: 11.5px;
   white-space: nowrap;

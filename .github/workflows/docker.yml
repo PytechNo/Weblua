@@ -27,11 +27,20 @@ jobs:
             sleep 1
           done
           test "$status" = healthy
-          for route in / /playground /embed; do
-            code=$(curl -sS -o /dev/null -w '%{http_code}' "http://127.0.0.1:8080$route")
-            echo "$route -> $code"
-            test "$code" = 200
+          base=http://127.0.0.1:8080
+          curl -fsS "$base/sitemap.xml" > /tmp/sitemap.xml
+          mapfile -t routes < <(sed -n 's|.*<loc>https://weblua.com\([^<]*\)</loc>.*|\1|p' /tmp/sitemap.xml)
+          test "${#routes[@]}" -gt 2
+          for route in "${routes[@]}" /embed; do
+            test "$(curl -sS -o /tmp/page -w '%{http_code}' "$base$route")" = 200
+            grep -Fq "rel=\"canonical\" href=\"https://weblua.com$route\"" /tmp/page
           done
+          grep -q 'content="noindex"' /tmp/page
+          for route in /missing-page /learn-luau/missing-lesson /lua/extra; do
+            test "$(curl -sS -o /tmp/page -w '%{http_code}' "$base$route")" = 404
+            grep -q 'Page not found' /tmp/page
+          done
+          test "$(curl -sS -o /dev/null -w '%{http_code} %{redirect_url}' "$base/lua-formatter/?test=1")" = "301 $base/lua-formatter?test=1"
       - name: Show container logs on failure
         if: failure()
         run: docker logs weblua

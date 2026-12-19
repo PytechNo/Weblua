@@ -151,3 +151,12 @@ describe("project share codec", () => {
     await expect(tryMakeProjectShareHash(project)).resolves.toBeNull();
   });
 });
+
+it("checks serialized UTF-8 bytes even when compression makes a small link", async () => {
+  const project = { flavor: "lua54" as const, entry: "main.lua", files: {
+    "main.lua": "print(1)", "data.txt": "é".repeat(MAX_SHARE_DECOMPRESSED_BYTES / 2)
+  } };
+  expect(await tryMakeProjectShareHash(project)).toBeNull();
+  project.files["data.txt"] = project.files["data.txt"].slice(0, -100);
+  expect(await decodeProject(await encodeProject(project))).toEqual(project);
+});

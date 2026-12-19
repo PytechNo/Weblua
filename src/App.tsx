@@ -1,4 +1,5 @@
 import { Suspense, lazy, useEffect, useMemo } from "react";
+import { NotFound } from "./components/SiteFrame";
 import { Landing } from "./components/Landing";
 import { PlaygroundShell } from "./components/PlaygroundShell";
 import { getAppRoute, isStandaloneTool } from "./lib/routes";
@@ -47,6 +48,7 @@ export function App({ prerendered = "" }: AppProps) {
     return () => window.clearTimeout(handle);
   }, [route.mode]);
 
+  if (route.mode === "not-found") return <NotFound theme={theme} onToggleTheme={toggleTheme} />;
   if (route.mode === "landing") {
     return <Landing theme={theme} onToggleTheme={toggleTheme} />;
   }

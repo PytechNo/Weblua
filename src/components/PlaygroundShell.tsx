@@ -1,20 +1,8 @@
-import { ArrowDown, X } from "lucide-react";
+import { ArrowDown } from "lucide-react";
 import type { ReactNode } from "react";
 import type { ToolPage } from "../lib/routes";
 import type { Theme } from "../lib/theme";
 import { SiteHeader } from "./SiteFrame";
-
-/** Read by index.html's pre-paint script, which hides the card on later visits. */
-const ABOUT_DISMISSED_KEY = "weblua:about-dismissed";
-
-function dismissAbout() {
-  document.body.dataset.aboutDismissed = "";
-  try {
-    window.localStorage.setItem(ABOUT_DISMISSED_KEY, "1");
-  } catch {
-    // Still hidden for this visit when browser storage is unavailable.
-  }
-}
 
 interface PlaygroundShellProps {
   theme: Theme;
@@ -70,7 +58,7 @@ const TOOL_TITLES: Record<ToolPage, string> = {
 
 /**
  * The playground's page frame: the header with the page's <h1>, then either the
- * about text, a dismissible card on desktop, or on a tool page that tool's
+ * about text below the workspace, or on a tool page that tool's
  * guide below the editor. It stays out of Playground.tsx so the build can
  * prerender it into dist/playground/index.html for crawlers that don't run JS,
  * and so App's Suspense fallback paints the same markup until the editor loads.
@@ -91,22 +79,13 @@ export function PlaygroundShell({ theme, onToggleTheme, isEmbed, tool, guide, ch
 
         {children ?? <main className="workspace" />}
 
-        {!isEmbed && !tool && (
-          <section className="playground-about" aria-labelledby="playground-about-title">
-            <h2 id="playground-about-title">{PLAYGROUND_PAGE.aboutTitle}</h2>
-            {PLAYGROUND_PAGE.about}
-            <button
-              className="icon-button playground-about-close"
-              type="button"
-              onClick={dismissAbout}
-              title="Dismiss"
-              aria-label="Dismiss about Weblua"
-            >
-              <X size={16} />
-            </button>
-          </section>
-        )}
       </div>
+      {!isEmbed && !tool && (
+        <section className="playground-about" aria-labelledby="playground-about-title">
+          <h2 id="playground-about-title">{PLAYGROUND_PAGE.aboutTitle}</h2>
+          {PLAYGROUND_PAGE.about}
+        </section>
+      )}
       {guide}
     </>
   );

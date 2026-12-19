@@ -18,6 +18,14 @@ function workspace(overrides: Record<string, unknown> = {}) {
 }
 
 describe("workspace store", () => {
+  it("keeps the draft unchanged when a named autosave cannot update its project", async () => {
+    const store = createMemoryWorkspaceStore();
+    const previous = workspace();
+    await store.saveDraft(previous);
+    expect(await store.saveWorkspace(workspace({ activeProjectId: "missing" }))).toBe(false);
+    expect(await store.getDraft()).toEqual(previous);
+  });
+
   it("uses an isolated memory backend when IndexedDB is unavailable", async () => {
     const store = createWorkspaceStore({ indexedDB: null });
     const draft = workspace({ activeProjectId: "project-1" });

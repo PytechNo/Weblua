@@ -42,7 +42,7 @@ or Studio tooling.
 - Offline reopening through a service worker, once a page and its runtime have
   loaded online.
 - Source-only `.weblua.json` import and export.
-- Fifteen built-in examples, including a multi-file capability tour, a Luau `task`
+- Built-in examples include a multi-file capability tour, a Luau `task`
   project, and a Luau project whose module exports types to the file that requires it.
 
 Tool pages open the playground on one job, with a guide below the editor:
@@ -109,10 +109,10 @@ once and then cached), so Lua 5.x projects never download it.
 
 - The editor underlines type errors and lint warnings in the open file as you
   type. **Check** reports them for every project file.
-- The **Types** menu in the editor header sets the default mode: **Strict**,
-  **Nonstrict**, or **Off**. A `--!strict`, `--!nonstrict`, or `--!nocheck` comment
-  at the top of a file overrides it, and `--!nolint` silences lints. The choice is
-  remembered per browser.
+- The **Types** menu remembers **Strict**, **Nonstrict**, or **Analyzer off**.
+  When the analyzer is on, a `--!strict`, `--!nonstrict`, or `--!nocheck` comment
+  at the top of a file overrides the default. `--!nolint` silences lints. With
+  the analyzer off, **Check** reports syntax only, even for `--!strict` files.
 - `require` resolves the same names the runtime accepts, including
   `require("lib.util")` and `./`, `../`, and `@self` paths, so types flow between
   project files.
@@ -126,9 +126,9 @@ The analyzer and the runtime are built from different Luau releases, so a newer
 syntax feature can pass one and not the other. The runtime's compile check always
 runs as well, and its verdict on syntax is the one that matters for **Run**.
 
-Output is streamed from the worker as it is produced. The page batches display
-updates and keeps received output when a run is stopped or times out. Completed
-runs also return their full output with the final result.
+The worker sends the first few lines immediately, then batches output. The
+preview shows the latest 1,000 entries. **Copy output** copies the full log
+received by the page once the run finishes.
 
 ## Luau bytecode
 
@@ -171,7 +171,10 @@ one-file projects.
 Encoded share payloads are limited to 32 KiB, which holds roughly 85 KB (about
 2,500 lines) of typical source, typed Luau included. When a project is too large for
 a reliable URL, share it as a gist (below) or export its source as `.weblua.json`.
-Decompressed incoming share data is capped at 1 MiB before JSON parsing.
+The writer and reader both cap uncompressed UTF-8 data at 1 MiB.
+**Copy link** leaves the working URL alone. Following a shared link, gist or
+linked example opens a temporary workspace. Choose **Save a copy** to keep
+changes or **Return to draft** to resume your local work.
 
 ### Gist links
 
@@ -194,13 +197,17 @@ so GitHub sees that request; it allows 60 of them an hour from one address. Gist
 sources are capped at 1 MiB, like decompressed share data.
 
 The browser stores the recovery draft and named project library in IndexedDB. If
-IndexedDB is unavailable, the editor falls back to non-persistent in-memory storage.
+IndexedDB is unavailable, the editor keeps work in memory for this session.
+Use **Export project** to keep a file. Switching projects flushes pending edits.
+When you replace an edited, unnamed playground draft with an example, another
+project or an import, the **Projects** list keeps a copy under **Recovered draft**.
+Tool pages can update a named project without replacing the playground draft.
 
 ## Runtime boundaries
 
 - Runs stop after five seconds -- thirty with long runs enabled -- by terminating
-  the worker. Output is streamed to the page as it is produced, so a run that is
-  stopped or times out still shows everything it printed.
+  the worker. Stopped and timed-out runs keep all received output. Any final
+  batch still inside the terminated worker may be lost.
 - Stop ends a run immediately, from the toolbar or with Esc.
 - Lua 5.4 has a 32 MiB runtime memory cap.
 - URL sharing has a 32 KiB encoded-payload cap; gist links do not.

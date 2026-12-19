@@ -145,9 +145,6 @@
         let theme;
         try {
           theme = window.localStorage.getItem("weblua:theme");
-          if (window.localStorage.getItem("weblua:about-dismissed")) {
-            document.body.dataset.aboutDismissed = "";
-          }
         } catch {}
         if (theme !== "dark" && theme !== "light") {
           theme = window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";

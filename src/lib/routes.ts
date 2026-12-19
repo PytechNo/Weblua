@@ -41,6 +41,7 @@ export function isComparePage(tool: ToolPage): tool is ComparePage {
 export type ArticleSection = "examples" | "learn-luau";
 
 export type AppRoute =
+  | { mode: "not-found" }
   | { mode: "landing" }
   | { mode: "playground"; tool?: ToolPage }
   | { mode: "embed" }
@@ -59,7 +60,7 @@ export function getAppRoute(
 ): AppRoute {
   const parts = pathname.split("/").filter(Boolean);
 
-  if (parts[0] === "embed") {
+  if (parts.length === 1 && parts[0] === "embed") {
     return { mode: "embed" };
   }
 
@@ -70,14 +71,16 @@ export function getAppRoute(
     return hashOpensCode(hash) ? { mode: "playground" } : { mode: "landing" };
   }
 
-  if (parts[0] === "examples" || parts[0] === "learn-luau") {
+  if (parts.length <= 2 && (parts[0] === "examples" || parts[0] === "learn-luau")) {
     return parts[1] ? { mode: "article", section: parts[0], slug: parts[1] } : { mode: "article", section: parts[0] };
   }
 
+  if (parts.length !== 1) return { mode: "not-found" };
+  if (parts[0] === "playground") return { mode: "playground" };
   const tool = (Object.keys(TOOL_PATHS) as ToolPage[]).find((page) => TOOL_PATHS[page] === parts[0]);
   // Code shared from a comparison page before it became an article still opens in the editor.
   if (tool && isComparePage(tool) && !hashOpensCode(hash)) return { mode: "compare", page: tool };
-  return tool ? { mode: "playground", tool } : { mode: "playground" };
+  return tool ? { mode: "playground", tool } : { mode: "not-found" };
 }
 
 /** `#compare=<flavor>` on a playground or embed link: run a second runtime beside the first. */

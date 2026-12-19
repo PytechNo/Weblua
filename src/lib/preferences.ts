@@ -81,17 +81,18 @@ export const EDITOR_FONT_SIZES = [12, 13.5, 15, 17, 19];
 
 export const DEFAULT_EDITOR_OPTIONS: EditorOptions = { fontSize: 13.5, wrap: false };
 
-export function readEditorOptions(): EditorOptions {
+export function readEditorOptions(defaultWrap = false): EditorOptions {
+  const defaults = { ...DEFAULT_EDITOR_OPTIONS, wrap: defaultWrap };
   try {
     const stored: unknown = JSON.parse(window.localStorage.getItem(EDITOR_OPTIONS_KEY) ?? "null");
-    if (typeof stored !== "object" || stored === null) return DEFAULT_EDITOR_OPTIONS;
+    if (typeof stored !== "object" || stored === null) return defaults;
     const { fontSize, wrap } = stored as Record<string, unknown>;
     return {
       fontSize: EDITOR_FONT_SIZES.includes(fontSize as number) ? (fontSize as number) : DEFAULT_EDITOR_OPTIONS.fontSize,
-      wrap: typeof wrap === "boolean" ? wrap : DEFAULT_EDITOR_OPTIONS.wrap
+      wrap: typeof wrap === "boolean" ? wrap : defaults.wrap
     };
   } catch {
-    return DEFAULT_EDITOR_OPTIONS;
+    return defaults;
   }
 }
 

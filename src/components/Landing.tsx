@@ -222,7 +222,7 @@ const FEATURES = [
 const STEPS = [
   {
     title: "Write",
-    body: "Open the playground and start typing, or load one of fifteen examples—including a multi-file capability tour with modules and preset input, and a Luau project whose modules export types."
+    body: "Open the playground and start typing, or load a built-in example. Try the multi-file capability tour with preset input or a Luau project whose modules export types."
   },
   {
     title: "Run",

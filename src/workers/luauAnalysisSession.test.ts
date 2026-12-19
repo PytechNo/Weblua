@@ -281,6 +281,16 @@ print(n)
     expect(errorsOnly(await check({ "main.luau": `--!strict\n${mismatch}` }, "nonstrict"))).toHaveLength(1);
   });
 
+  it("respects strict and nocheck in separate files of one nonstrict project", async () => {
+    const mismatch = 'local n: number = "two"\nprint(n)\n';
+    const diagnostics = await check({
+      "main.luau": mismatch,
+      "strict.luau": "--!strict\n" + mismatch,
+      "unchecked.luau": "--!nocheck\n" + mismatch
+    }, "nonstrict");
+    expect(errorsOnly(diagnostics).map((issue) => issue.file)).toEqual(["strict.luau"]);
+  });
+
   it("collapses repeated reports of one problem at one span", async () => {
     const diagnostics = await check({
       "main.luau": [

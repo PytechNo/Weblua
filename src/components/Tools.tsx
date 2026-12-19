@@ -16,17 +16,16 @@ const RUN_DELAY_MS = 250;
 
 /**
  * Runs `code` on `flavor` once typing pauses, stopping the previous run, and
- * keeps the last answer on screen while the next one runs.
+ * exposes only results for the input currently on screen.
  */
 function useScriptRun<T>(code: string | null, flavor: RuntimeFlavor, parse: (result: RunResult) => T, onResult?: (value: T) => void) {
-  const [value, setValue] = useState<T | null>(null);
-  const [pending, setPending] = useState(false);
+  const [completed, setCompleted] = useState<{ code: string; flavor: RuntimeFlavor; value: T } | null>(null);
   const complete = useRef(onResult);
   complete.current = onResult;
 
   useEffect(() => {
     if (code === null) return;
-    setPending(true);
+    setCompleted(null);
     let cancelled = false;
     let stop = () => {};
     const timer = window.setTimeout(() => {
@@ -42,8 +41,7 @@ function useScriptRun<T>(code: string | null, flavor: RuntimeFlavor, parse: (res
         }
         if (cancelled || result.status === "stopped") return;
         const parsed = parse(result);
-        setValue(parsed);
-        setPending(false);
+        setCompleted({ code, flavor, value: parsed });
         complete.current?.(parsed);
       })();
     }, RUN_DELAY_MS);
@@ -54,7 +52,8 @@ function useScriptRun<T>(code: string | null, flavor: RuntimeFlavor, parse: (res
     };
   }, [code, flavor, parse]);
 
-  return { value, pending };
+  const current = completed?.code === code && completed.flavor === flavor;
+  return { value: current ? completed.value : null, pending: code !== null && !current };
 }
 
 /** Default demos are page views; actual use and each outcome count once per mode. */
@@ -80,8 +79,23 @@ function useToolTelemetry(tool: StandaloneTool) {
   };
 }
 
-const decoder = new TextDecoder();
-const decode = (bytes: Uint8Array) => decoder.decode(bytes);
+const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
+function utf8(bytes: Uint8Array): string | null {
+  try {
+    return decoder.decode(bytes);
+  } catch {
+    return null;
+  }
+}
+
+function hex(bytes: Uint8Array): string {
+  return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0").toUpperCase()).join(" ");
+}
+
+function byteLabel(bytes: Uint8Array): string {
+  const text = utf8(bytes);
+  return text === null ? "hex " + hex(bytes) : JSON.stringify(text);
+}
 
 function RuntimeSelect({ value, onChange }: { value: RuntimeFlavor; onChange: (flavor: RuntimeFlavor) => void }) {
   return (
@@ -131,13 +145,25 @@ function highlightMatches(subject: Uint8Array, matches: PatternMatch[]): ReactNo
   const nodes: ReactNode[] = [];
   let cursor = 0;
   matches.forEach((match, index) => {
-    const start = match.first - 1;
-    const end = Math.max(start, match.last);
-    if (start > cursor) nodes.push(decode(subject.slice(cursor, start)));
+    // Lua indexes bytes. Highlight a split character exactly once, while
+    // the table below still shows the precise individual byte values.
+    const continuation = (i: number) => (subject[i] & 0xc0) === 0x80;
+    let start = match.first - 1;
+    let end = Math.max(start, match.last);
+    if (end > start) {
+      while (start > 0 && continuation(start)) start--;
+      while (end < subject.length && continuation(end)) end++;
+      if (end <= cursor) return;
+      start = Math.max(cursor, start);
+    } else {
+      while (start > 0 && continuation(start)) start--;
+      end = start;
+    }
+    if (start > cursor) nodes.push(utf8(subject.slice(cursor, start)));
     nodes.push(
       end > start ? (
         <mark key={index} className={index % 2 ? "pattern-hit is-alt" : "pattern-hit"} title={`Match ${index + 1}`}>
-          {decode(subject.slice(start, end))}
+          {utf8(subject.slice(start, end))}
         </mark>
       ) : (
         <span key={index} className="pattern-empty" title={`Match ${index + 1}: empty, at ${match.first}`} />
@@ -145,12 +171,12 @@ function highlightMatches(subject: Uint8Array, matches: PatternMatch[]): ReactNo
     );
     cursor = Math.max(cursor, end);
   });
-  nodes.push(decode(subject.slice(cursor)));
+  nodes.push(utf8(subject.slice(cursor)));
   return nodes;
 }
 
 function captureText(capture: PatternCapture): string {
-  return capture.kind === "position" ? String(capture.value) : JSON.stringify(decode(capture.bytes));
+  return capture.kind === "position" ? String(capture.value) : byteLabel(capture.bytes);
 }
 
 /** Ready-made patterns; the guide's cheat sheet links here the same way, through the hash. */
@@ -188,6 +214,11 @@ function PatternTester() {
   const code = useMemo(() => buildPatternScript(pattern, subject, replacement), [pattern, subject, replacement]);
   const { value: report, pending } = useScriptRun(code, flavor, parsePatternOutput, (value) => telemetry.complete(value.ok, flavor));
   const subjectBytes = useMemo(() => new TextEncoder().encode(subject), [subject]);
+  const replacementResult = useMemo(() => {
+    if (!report?.ok) return null;
+    const text = utf8(report.gsub.bytes);
+    return { text: text ?? hex(report.gsub.bytes), isHex: text === null };
+  }, [report]);
   const root = useRef<HTMLDivElement>(null);
 
   // The cheat sheet's "Try it" links change only the hash; load what they name and bring the tester into view.
@@ -216,7 +247,7 @@ function PatternTester() {
   };
 
   return (
-    <div className="tool-stage" ref={root}>
+    <div className="tool-stage" inert={typeof window === "undefined"} ref={root}>
       <div className="tool-presets" role="group" aria-label="Example patterns">
         <span>Try</span>
         {PATTERN_PRESETS.map((preset) => (
@@ -282,7 +313,7 @@ function PatternTester() {
                         <tr key={index}>
                           <td>{index + 1}</td>
                           <td>{match.last < match.first ? `${match.first} (empty)` : `${match.first}–${match.last}`}</td>
-                          <td>{JSON.stringify(decode(subjectBytes.slice(match.first - 1, Math.max(match.first - 1, match.last))))}</td>
+                          <td>{byteLabel(subjectBytes.slice(match.first - 1, Math.max(match.first - 1, match.last)))}</td>
                           <td>{match.captures.length ? match.captures.map(captureText).join(", ") : "—"}</td>
                         </tr>
                       ))}
@@ -292,11 +323,12 @@ function PatternTester() {
               )}
               <h2 className="tool-heading">
                 string.gsub <span>{report.gsub.count} replacement{report.gsub.count === 1 ? "" : "s"}</span>
-                <CopyButton text={decode(report.gsub.bytes)} label="Copy the replaced text" tool="pattern-tester" onUse={() => {
+                {replacementResult?.isHex && <span>Hex bytes</span>}
+                <CopyButton text={replacementResult?.text ?? ""} label={replacementResult?.isHex ? "Copy hex bytes" : "Copy the replaced text"} tool="pattern-tester" onUse={() => {
                   telemetry.touch(flavor); telemetry.complete(true, flavor);
                 }} />
               </h2>
-              <pre className="tool-output">{decode(report.gsub.bytes)}</pre>
+              <pre className="tool-output">{replacementResult?.text}</pre>
             </>
           )}
         </section>
@@ -336,7 +368,10 @@ return { squares = squares, total = #squares }`
 function TableToJson() {
   const telemetry = useToolTelemetry("table-to-json");
   const [fromLua, setFromLua] = useState(true);
-  const [input, setInput] = useState(SAMPLE_TABLE);
+  const [luaInput, setLuaInput] = useState(SAMPLE_TABLE);
+  const [jsonInput, setJsonInput] = useState("");
+  const input = fromLua ? luaInput : jsonInput;
+  const setInput = fromLua ? setLuaInput : setJsonInput;
   const direction = fromLua ? "lua-to-json" : "json-to-lua";
   const { value: converted, pending } = useScriptRun(fromLua ? buildLuaToJsonScript(input) : null, "lua54", parseLuaToJsonOutput,
     (value) => telemetry.complete(value.ok, "lua54", "lua-to-json"));
@@ -362,12 +397,15 @@ function TableToJson() {
     const next = fromLua ? "json-to-lua" : "lua-to-json";
     telemetry.touch("lua54", next);
     trackEvent("tool_direction", { tool: "table-to-json", direction: next });
-    if (outputText) setInput(outputText);
+    if (outputText) {
+      if (fromLua) setJsonInput(outputText);
+      else setLuaInput(outputText);
+    }
     setFromLua((current) => !current);
   };
 
   return (
-    <div className="tool-stage">
+    <div className="tool-stage" inert={typeof window === "undefined"}>
       {fromLua && (
         <div className="tool-presets" role="group" aria-label="Example tables">
           <span>Try</span>
@@ -386,7 +424,7 @@ function TableToJson() {
         <section className="tool-panel" aria-label={fromLua ? "Lua table" : "JSON"}>
           <div className="tool-heading-row">
             <h2 className="tool-heading">{fromLua ? "Lua table" : "JSON"}</h2>
-            <button className="button" type="button" onClick={swap}>
+            <button className="button" type="button" disabled={fromLua && pending} onClick={swap}>
               <ArrowLeftRight size={16} /> {fromLua ? "JSON to Lua" : "Lua to JSON"}
             </button>
           </div>
@@ -406,7 +444,7 @@ function TableToJson() {
             }} />
           </div>
           {!output ? (
-            <p className="tool-note">Loading Lua 5.4…</p>
+            <p className="tool-note">Converting…</p>
           ) : output.ok ? (
             <pre className="tool-output">{output.text}</pre>
           ) : (

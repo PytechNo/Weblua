@@ -6,7 +6,6 @@ import type { ArticleSection } from "./routes";
 import type { PlaygroundExample } from "./types";
 
 export type * from "./articleTypes";
-export { CONTENT_UPDATED } from "./articleTypes";
 export { guidePages };
 
 export const articleHubs: Record<ArticleSection, ArticleHub> = {

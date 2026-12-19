@@ -55,9 +55,10 @@ export interface ProjectExportDocument {
 export class SharePayloadTooLargeError extends Error {
   readonly maxEncodedLength = MAX_SHARE_ENCODED_LENGTH;
 
-  constructor(readonly encodedLength: number) {
-    super(
-      `This project needs an encoded share payload of at least ${encodedLength} characters; ` +
+  constructor(readonly encodedLength: number | null) {
+    super(encodedLength === null
+      ? "This project's uncompressed data exceeds the 1 MiB link limit. Export a .weblua.json file instead."
+      : `This project needs an encoded share payload of at least ${encodedLength} characters; ` +
         `the maximum is ${MAX_SHARE_ENCODED_LENGTH}. Export it as ${PROJECT_EXPORT_EXTENSION} instead.`
     );
     this.name = "SharePayloadTooLargeError";
@@ -138,6 +139,7 @@ function byteStream(bytes: Uint8Array): ReadableStream<Uint8Array> {
 
 async function deflateRaw(input: string, maxBytes: number): Promise<Uint8Array<ArrayBuffer>> {
   const bytes = new TextEncoder().encode(input);
+  if (bytes.length > MAX_SHARE_DECOMPRESSED_BYTES) throw new SharePayloadTooLargeError(null);
   // lib.dom models CompressionStream's writable side as BufferSource, which
   // is wider than pipeThrough's invariant generic despite Uint8Array being a
   // valid BufferSource at runtime.

@@ -85,12 +85,27 @@ local function encode(value, indent, seen)
   return "{\\n" .. concat(parts, ",\\n") .. "\\n" .. indent .. "}"
 end
 
-print(encode(chunk(), "", {}))
+-- Keep ordinary print/io.write output outside the result frame.
+local emit = print
+local result = encode(chunk(), "", {})
+emit("\\n__WEBLUA_JSON__" .. result)
 `;
 }
 
 export function parseLuaToJsonOutput(result: RunResult): { ok: true; json: string } | { ok: false; error: string } {
-  return result.status === "ok" ? { ok: true, json: stdoutLines(result).join("\n") } : { ok: false, error: scriptError(result) };
+  if (result.status !== "ok") return { ok: false, error: scriptError(result) };
+  const lines = stdoutLines(result);
+  const marker = "__WEBLUA_JSON__";
+  let index = lines.length - 1;
+  while (index >= 0 && !lines[index].startsWith(marker)) index--;
+  if (index >= 0) {
+    const json = [lines[index].slice(marker.length), ...lines.slice(index + 1)].join("\n");
+    try {
+      JSON.parse(json);
+      return { ok: true, json };
+    } catch { /* Report invalid output instead of offering to copy it. */ }
+  }
+  return { ok: false, error: "The script did not return valid JSON." };
 }
 
 const LUA_KEYWORDS = new Set([
@@ -100,11 +115,24 @@ const LUA_KEYWORDS = new Set([
 
 /** A Lua table constructor for parsed JSON. Throws JSON.parse's SyntaxError on bad input. */
 export function jsonToLua(text: string): string {
-  return luaValue(JSON.parse(text), "");
+  const parsed = JSON.parse(text, (_key, value, context?: { source?: string }) => {
+    if (typeof value !== "number") return value;
+    if (!Number.isFinite(value)) throw new Error("Number outside Lua's finite range.");
+    if (!Number.isInteger(value) || Number.isSafeInteger(value)) return value;
+    // Engines supporting the JSON reviver context expose the exact token before rounding.
+    if (context?.source && /^-?\d+$/.test(context.source)) {
+      const integer = BigInt(context.source);
+      if (BigInt.asIntN(64, integer) === integer) return integer;
+    }
+    throw new Error("Cannot convert this large number exactly. Quote it to preserve its digits.");
+  });
+  return luaValue(parsed, "");
 }
 
 function luaValue(value: unknown, indent: string): string {
   if (value === null) return "nil";
+  // Lua parses the magnitude before applying unary minus. 2^63 alone becomes a float.
+  if (value === -9223372036854775808n) return "(-9223372036854775807 - 1)";
   if (typeof value === "string") return luaQuote(value);
   if (typeof value !== "object") return String(value);
 

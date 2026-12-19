@@ -99,7 +99,7 @@ interface WorkspaceBackend {
   deleteDraft(): Promise<void>;
   getProjects(): Promise<StoredWorkspaceProject[]>;
   getProject(id: string): Promise<StoredWorkspaceProject | null>;
-  putProject(project: StoredWorkspaceProject): Promise<void>;
+  putProject(project: StoredWorkspaceProject, asDraft?: boolean): Promise<void>;
   deleteProject(id: string): Promise<void>;
 }
 
@@ -200,7 +200,7 @@ class BrowserWorkspaceStore implements WorkspaceStore {
     }, null);
   }
 
-  async updateProject(id: string, workspace: Workspace): Promise<StoredWorkspaceProject | null> {
+  async updateProject(id: string, workspace: Workspace, asDraft = false): Promise<StoredWorkspaceProject | null> {
     if (!isNonEmptyString(id)) return null;
     const workspaceCopy = cloneWorkspace(workspace);
     if (!workspaceCopy) return null;
@@ -218,7 +218,8 @@ class BrowserWorkspaceStore implements WorkspaceStore {
       );
       if (!project) return null;
 
-      await backend.putProject(project);
+      await backend.putProject(project, asDraft);
+      if (asDraft) setDraftHint(true);
       return cloneStoredProject(project);
     }, null);
   }
@@ -254,9 +255,10 @@ class BrowserWorkspaceStore implements WorkspaceStore {
   }
 
   async saveWorkspace(workspace: Workspace): Promise<boolean> {
-    const draftSaved = await this.saveDraft(workspace);
-    if (!draftSaved || !workspace.activeProjectId) return draftSaved;
-    return (await this.updateProject(workspace.activeProjectId, workspace)) !== null;
+    if (!workspace.activeProjectId) return this.saveDraft(workspace);
+    // The named record is authoritative on restore. Commit it and the draft
+    // in one transaction so a failed write cannot leave them on different edits.
+    return (await this.updateProject(workspace.activeProjectId, workspace, true)) !== null;
   }
 
   private async reserveProjectId(backend: WorkspaceBackend): Promise<string | null> {
@@ -336,10 +338,11 @@ class MemoryWorkspaceBackend implements WorkspaceBackend {
     return cloneStoredProject(this.projects.get(id));
   }
 
-  async putProject(project: StoredWorkspaceProject): Promise<void> {
+  async putProject(project: StoredWorkspaceProject, asDraft = false): Promise<void> {
     const copy = cloneStoredProject(project);
     if (!copy) throw new TypeError("Cannot persist an invalid workspace project.");
     this.projects.set(copy.id, copy);
+    if (asDraft) this.draft = cloneWorkspace(copy.workspace);
   }
 
   async deleteProject(id: string): Promise<void> {
@@ -404,11 +407,15 @@ class IndexedDbWorkspaceBackend implements WorkspaceBackend {
     return project ?? null;
   }
 
-  async putProject(project: StoredWorkspaceProject): Promise<void> {
+  async putProject(project: StoredWorkspaceProject, asDraft = false): Promise<void> {
     const database = await this.database;
-    const transaction = database.transaction(PROJECT_STORE, "readwrite");
+    const stores = asDraft ? [PROJECT_STORE, DRAFT_STORE] : [PROJECT_STORE];
+    const transaction = database.transaction(stores, "readwrite");
     const complete = transactionComplete(transaction);
     transaction.objectStore(PROJECT_STORE).put(project);
+    if (asDraft) {
+      transaction.objectStore(DRAFT_STORE).put({ key: DRAFT_KEY, workspace: project.workspace } satisfies DraftRecord);
+    }
     await complete;
   }
 

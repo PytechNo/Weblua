@@ -17,28 +17,29 @@ self.addEventListener("fetch", (event) => {
   const { request } = event;
   const url = new URL(request.url);
   if (request.method !== "GET" || url.origin !== self.location.origin) return;
-  event.respondWith(url.pathname.startsWith("/assets/") ? cacheFirst(request) : networkFirst(request));
+  event.respondWith(respond(event, url.pathname.startsWith("/assets/")));
 });
 
-async function cacheFirst(request) {
-  const cache = await caches.open(CACHE);
-  // ignoreVary: module scripts send an Origin header the cached request may lack,
-  // and a file whose name is its hash is the same file either way.
-  const cached = await cache.match(request, { ignoreVary: true });
-  if (cached) return cached;
-  const response = await fetch(request);
-  if (response.ok) await cache.put(request, response.clone());
-  return response;
-}
-
-async function networkFirst(request) {
-  const cache = await caches.open(CACHE);
+// Storage is optional. In particular, quota failures must never replace a
+// working online response with an error or a stale document.
+async function respond(event, asset) {
+  const { request } = event;
+  let cache;
   try {
-    // A redirect (nginx folding /playground/ into /playground) is not .ok, so it is never cached.
-    const response = await fetch(request);
-    if (response.ok) await cache.put(request, response.clone());
-    return response;
+    cache = await caches.open(CACHE);
+    if (asset) {
+      const cached = await cache.match(request, { ignoreVary: true });
+      if (cached) return cached;
+    }
+  } catch {
+    return fetch(request);
+  }
+
+  let response;
+  try {
+    response = await fetch(request);
   } catch (error) {
+    if (asset) throw error;
     const cached = await cache.match(request, { ignoreSearch: true, ignoreVary: true });
     if (cached) return cached;
     // A page never opened online still opens offline as the playground, if that was.
@@ -46,4 +47,9 @@ async function networkFirst(request) {
     if (playground) return playground;
     throw error;
   }
+  if (response.ok) {
+    const copy = response.clone();
+    event.waitUntil(Promise.resolve().then(() => cache.put(request, copy)).catch(() => {}));
+  }
+  return response;
 }

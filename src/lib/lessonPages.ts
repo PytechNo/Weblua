@@ -8,6 +8,7 @@ import { type ArticlePage, luau, raw } from "./articleTypes";
 export const lessonPages: ArticlePage[] = [
   {
     slug: "values-and-variables",
+    updated: "2026-10-31",
     title: "Values and variables",
     metaTitle: "Learn Luau 1: Values, Variables, and Types | Weblua",
     description:
@@ -200,6 +201,7 @@ end`,
   },
   {
     slug: "control-flow",
+    updated: "2026-10-31",
     title: "Conditions and loops",
     metaTitle: "Learn Luau 2: if Statements, for and while Loops | Weblua",
     description:
@@ -415,6 +417,7 @@ end`,
   },
   {
     slug: "functions",
+    updated: "2026-10-31",
     title: "Functions and closures",
     metaTitle: "Learn Luau 3: Functions, Return Values, and Closures | Weblua",
     description:
@@ -618,6 +621,7 @@ end`,
   },
   {
     slug: "tables",
+    updated: "2026-10-31",
     title: "Tables: arrays and dictionaries",
     metaTitle: "Learn Luau 4: Tables, Arrays, and Dictionaries | Weblua",
     description:
@@ -800,6 +804,7 @@ end`,
   },
   {
     slug: "strings",
+    updated: "2026-10-31",
     title: "Working with strings",
     metaTitle: "Learn Luau 5: Strings, split, find, gsub, and format | Weblua",
     description:
@@ -968,6 +973,7 @@ end`,
   },
   {
     slug: "metatables-and-classes",
+    updated: "2026-10-31",
     title: "Metatables and classes",
     metaTitle: "Learn Luau 6: Metatables, __index, and Classes | Weblua",
     description:
@@ -1217,6 +1223,7 @@ end`,
   },
   {
     slug: "types",
+    updated: "2026-10-31",
     title: "Type annotations",
     metaTitle: "Learn Luau 7: Type Annotations and Strict Mode | Weblua",
     description:
@@ -1454,6 +1461,7 @@ end`,
   },
   {
     slug: "coroutines-and-task",
+    updated: "2026-10-31",
     title: "Coroutines and the task library",
     metaTitle: "Learn Luau 8: Coroutines, task.spawn, and task.wait | Weblua",
     description:

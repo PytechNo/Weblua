@@ -115,10 +115,19 @@ let articles;
 try {
   const prerender = await server.ssrLoadModule("/src/entry-prerender.tsx");
   landingMarkup = prerender.renderLanding();
+  writeFileSync(path.join(dist, "404.html"), routeHtml({
+    title: "Page not found | Weblua",
+    description: "Find the Weblua playground, examples and Luau lessons.",
+    canonical: "https://weblua.com/404.html",
+    noindex: true,
+    chunks: [],
+    markup: prerender.renderNotFound()
+  }));
   playgroundMarkup = prerender.renderPlaygroundShell();
   tools = Object.entries(prerender.TOOL_PATHS).map(([tool, dir]) => ({
     tool,
     dir,
+    updated: prerender.guidePages[tool].updated,
     title: prerender.guidePages[tool].metaTitle,
     description: prerender.guidePages[tool].description,
     markup: prerender.renderToolPage(tool),
@@ -135,6 +144,7 @@ try {
     },
     ...hub.pages.map((page) => ({
       dir: `${section}/${page.slug}`,
+      updated: page.updated,
       title: page.metaTitle,
       description: page.description,
       markup: prerender.renderArticle(section, page.slug),
@@ -237,3 +247,27 @@ const prerendered = replaceOnce(
 );
 writeFileSync(path.join(dist, "index.html"), prerendered);
 console.log(`postbuild: prerendered landing into dist/index.html (${(landingMarkup.length / 1024).toFixed(1)} kB of markup)`);
+
+// The public sitemap is also used by the dev server. Fill in only known
+// revision dates for production and check them against both rendered forms.
+const expected = new Set(["https://weblua.com/", ...routes.filter((r) => !r.noindex).map((r) => r.canonical)]);
+const revisions = new Map();
+for (const page of [...tools, ...articles]) {
+  if (!page.updated) continue;
+  const url = "https://weblua.com/" + page.dir;
+  if (!page.markup.includes(`dateTime="${page.updated}"`) && !page.markup.includes(`datetime="${page.updated}"`)) {
+    throw new Error("Missing visible revision date for " + url);
+  }
+  if (!JSON.parse(page.jsonLd)["@graph"].some((node) => node.dateModified === page.updated)) {
+    throw new Error("Missing schema revision date for " + url);
+  }
+  revisions.set(url, page.updated);
+}
+const sitemap = readFileSync(path.join(repoRoot, "public/sitemap.xml"), "utf8")
+  .replace(/<loc>([^<]+)<\/loc>/g, (tag, url) => {
+    if (!expected.delete(url)) throw new Error("Unexpected or duplicate sitemap entry " + url);
+    const date = revisions.get(url);
+    return date ? tag + "\n    <lastmod>" + date + "</lastmod>" : tag;
+  });
+if (expected.size) throw new Error("Missing sitemap entries " + [...expected].join(", "));
+writeFileSync(path.join(dist, "sitemap.xml"), sitemap);

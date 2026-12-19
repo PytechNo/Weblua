@@ -131,7 +131,25 @@ describe("JSON to a Lua table", () => {
     })()).toEqual(["weblua\ttrue\t2.5\tline", "break"]);
   });
 
+  it("round-trips the extreme signed 64-bit integers using the Lua interpreter", async () => {
+    const lua = jsonToLua("[-9223372036854775808,9223372036854775807]");
+    const result = parseLuaToJsonOutput(await runScript(buildLuaToJsonScript(lua), "lua54"));
+    expect(result.ok && result.json.replace(/\s/g, "")).toBe("[-9223372036854775808,9223372036854775807]");
+  });
+
   it("escapes control characters so a following digit stays separate", () => {
     expect(jsonToLua('"\\u00011"')).toBe('"\\0011"');
   });
+});
+
+it("separates logs from the converter's JSON result", async () => {
+  const script = buildLuaToJsonScript('print("building")\nio.write("progress")\nreturn {id = 42}');
+  const output = parseLuaToJsonOutput(await runScript(script, "lua54"));
+  expect(output.ok && JSON.parse(output.json)).toEqual({ id: 42 });
+});
+
+it("preserves large integer tokens and rejects unrepresentable numbers", () => {
+  expect(jsonToLua('{"id":9007199254740993}')).toContain("9007199254740993");
+  expect(() => jsonToLua("999999999999999999999")).toThrow(/exactly/);
+  expect(() => jsonToLua("1e999")).toThrow(/finite/);
 });

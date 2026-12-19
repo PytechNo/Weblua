@@ -8,7 +8,8 @@
 import { describe, expect, it } from "vitest";
 import { examples, projectForExample } from "../lib/examples";
 import type { ProjectPayload } from "../lib/types";
-import { runProjectForTest, stderrOf, stdoutOf } from "./runtimeTestHost";
+import { handleRun } from "./projectRuntime";
+import { runProjectForTest, stderrOf, stdoutOf, testDependencies } from "./runtimeTestHost";
 
 const project: ProjectPayload = {
   flavor: "luau",
@@ -105,8 +106,9 @@ describe("luau task library", () => {
   }
 
   it("orders spawn, defer, delay, and wait like Roblox", async () => {
-    const result = await runProjectForTest(
-      luau(`
+    let now = 0;
+    const result = await handleRun(
+      { id: "scheduler-order", project: luau(`
         task.defer(function() print("deferred") end)
         task.spawn(function()
           print("spawned")
@@ -117,7 +119,8 @@ describe("luau task library", () => {
         print("main")
         local waited = task.wait(0.03)
         print("main after wait", waited >= 0.03)
-      `)
+      `) },
+      { ...testDependencies, scheduler: { now: () => now, sleep: async (seconds) => { now += seconds; } } }
     );
 
     expect(stderrOf(result)).toEqual([]);

@@ -3,6 +3,7 @@ import { type ArticlePage, lua, luau } from "./articleTypes";
 export const examplePages: ArticlePage[] = [
   {
     slug: "string-split",
+    updated: "2026-10-31",
     title: "Split a string in Lua",
     metaTitle: "Lua String Split: Examples for Lua 5.1, 5.4, and Luau | Weblua",
     description:
@@ -112,6 +113,7 @@ print(#words, table.concat(words, "|"))`,
   },
   {
     slug: "string-format",
+    updated: "2026-10-31",
     title: "Format strings in Lua with string.format",
     metaTitle: "Lua string.format Examples: %d, %s, %q, Padding | Weblua",
     description:
@@ -233,6 +235,7 @@ print(string.format("%05.1f|%+d|% d", x, 5, 5))`,
   },
   {
     slug: "string-interpolation",
+    updated: "2026-10-31",
     title: "String interpolation in Lua and Luau",
     metaTitle: "Lua String Interpolation vs Luau Backtick Strings | Weblua",
     description:
@@ -344,6 +347,7 @@ print(interpolate("\${name} scored \${score} points", { name = "Ada", score = 42
   },
   {
     slug: "metatables",
+    updated: "2026-10-31",
     title: "Lua metatables and __index",
     metaTitle: "Lua Metatables and __index Explained, with Examples | Weblua",
     description:
@@ -490,6 +494,7 @@ print(#list)`,
   },
   {
     slug: "luau-oop",
+    updated: "2026-10-31",
     title: "Object-oriented programming in Luau",
     metaTitle: "Luau OOP: Classes, Methods, and Inheritance with Types | Weblua",
     description:
@@ -648,6 +653,7 @@ print(Dog.new("Rex"):describe())`,
   },
   {
     slug: "luau-types",
+    updated: "2026-10-31",
     title: "Luau type annotations",
     metaTitle: "Luau Types: Annotations, Optionals, Generics, Unions | Weblua",
     description:

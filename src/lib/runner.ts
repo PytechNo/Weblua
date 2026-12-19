@@ -11,6 +11,7 @@ import {
 } from "./types";
 
 export interface RunOptions {
+  gradeLesson?: boolean;
   /** Wall-clock budget for execution. Boot time is not charged against it. */
   timeoutMs?: number;
   /** Receives batched display updates during a run, ahead of the final result. */
@@ -18,7 +19,7 @@ export interface RunOptions {
 }
 
 // Batch rendering on the page, whose timers still run while Lua is blocked.
-// Slow updates as output grows because the UI renders the full accumulated log.
+// Slow display updates as output grows to leave time for interaction.
 const OUTPUT_INTERVAL_MS = 60;
 const OUTPUT_INTERVAL_MAX_MS = 500;
 
@@ -54,7 +55,7 @@ export function runProject(
   stdin = "",
   options: RunOptions = {}
 ): RunHandle {
-  return startRun({ id: crypto.randomUUID(), project, stdin }, options);
+  return startRun({ id: crypto.randomUUID(), project, stdin, gradeLesson: options.gradeLesson }, options);
 }
 
 function startRun(request: RunRequest, options: RunOptions): RunHandle {
@@ -150,7 +151,12 @@ function startRun(request: RunRequest, options: RunOptions): RunHandle {
     }
 
     // A check result cannot reach a run worker; guard the union anyway.
-    if ("status" in message) finish(message);
+    if ("status" in message) {
+      if (message.streamedCount) {
+        for (const chunk of message.chunks) streamed.push(chunk);
+        finish({ ...message, chunks: streamed });
+      } else finish(message);
+    }
   };
 
   worker.onerror = (event) => {
@@ -175,12 +181,12 @@ function startRun(request: RunRequest, options: RunOptions): RunHandle {
   return {
     id,
     result,
-    stop: () => cut("stopped", "Run stopped. Output above is everything it printed first.")
+    stop: () => cut("stopped", "Run stopped. Output received before stopping is shown above.")
   };
 }
 
 function timeoutNotice(timeoutMs: number, hasOutput: boolean): string {
-  const kept = hasOutput ? " Output above is everything it printed first." : "";
+  const kept = hasOutput ? " Output received before stopping is shown above." : "";
   const hint =
     timeoutMs >= EXTENDED_RUN_TIMEOUT_MS
       ? " Long runs is already on, and this is the longest run Weblua allows."

@@ -7,7 +7,6 @@ import {
   articleHubs,
   type CodeBlock,
   codeBlockId,
-  CONTENT_UPDATED,
   guidePages,
   type ShownFlavor
 } from "../lib/articles";
@@ -26,10 +25,10 @@ import {
   useLessonsDone,
   type WorkspaceView
 } from "./Learn";
-import { SiteFrame } from "./SiteFrame";
+import { NotFound, SiteFrame } from "./SiteFrame";
 
 const FLAVOR_LABELS: Record<string, string> = { lua51: "Lua 5.1", lua52: "Lua 5.2", lua53: "Lua 5.3", lua54: "Lua 5.4", lua55: "Lua 5.5", luau: "Luau" };
-const UPDATED_LABEL = new Date(`${CONTENT_UPDATED}T12:00:00Z`).toLocaleDateString("en-US", { year: "numeric", month: "long", day: "numeric", timeZone: "UTC" });
+const updatedLabel = (date: string) => new Date(`${date}T12:00:00Z`).toLocaleDateString("en-US", { year: "numeric", month: "long", day: "numeric", timeZone: "UTC" });
 
 /** An output that is a runtime error rather than printed text. */
 function isErrorOutput(output: string): boolean {
@@ -309,7 +308,7 @@ function PageEnd({ page }: { page: ArticlePage }) {
   );
 }
 
-function PageMeta({ minutes }: { minutes?: number }) {
+function PageMeta({ updated, minutes }: Pick<ArticlePage, "updated" | "minutes">) {
   return (
     <p className="page-meta">
       {minutes && (
@@ -317,7 +316,7 @@ function PageMeta({ minutes }: { minutes?: number }) {
           <Clock size={14} /> {minutes} min
         </span>
       )}
-      <span>Updated {UPDATED_LABEL}</span>
+      {updated && <span>Updated <time dateTime={updated}>{updatedLabel(updated)}</time></span>}
       <span>
         <BadgeCheck size={14} /> Every output here comes from a real run
       </span>
@@ -378,7 +377,7 @@ function ReadingPage({ page, prefix, kicker, trail, pager }: ReadingPageProps) {
             <Inline text={page.answer} />
           </p>
         </div>
-        <PageMeta />
+        <PageMeta updated={page.updated} />
       </header>
       <div className="page-columns">
         <article className="prose">
@@ -428,7 +427,7 @@ export function GuideContent({ tool }: { tool: ToolPage }) {
             <Inline text={page.answer} />
           </p>
         </div>
-        <PageMeta />
+        <PageMeta updated={page.updated} />
         <PageBlocks page={page} prefix="guide" />
         <PageEnd page={page} />
       </article>
@@ -512,7 +511,7 @@ function LessonPage({ hub, index }: { hub: ArticleHub; index: number }) {
                 <p className="page-lead">
                   <Inline text={page.answer} />
                 </p>
-                <PageMeta minutes={page.minutes} />
+                <PageMeta updated={page.updated} minutes={page.minutes} />
                 {page.outcomes && (
                   <div className="outcomes">
                     <p className="answer-label">You'll learn to</p>
@@ -715,11 +714,12 @@ interface ArticleProps {
   onToggleTheme: () => void;
 }
 
-/** The /examples and /learn-luau pages, prerendered by the build. An unknown slug shows the hub. */
+/** The /examples and /learn-luau pages, prerendered by the build. Unknown slugs use the same recovery page as the static host. */
 export function Article({ section, slug, theme, onToggleTheme }: ArticleProps) {
   const hub = articleHubs[section];
   const index = hub.pages.findIndex((page) => page.slug === slug);
   const page = hub.pages[index];
+  if (slug && !page) return <NotFound theme={theme} onToggleTheme={onToggleTheme} />;
 
   let body;
   if (section === "learn-luau") {

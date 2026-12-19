@@ -22,6 +22,7 @@ const LUA_MEMORY_LIMIT = 32 * 1024 * 1024;
 export type StaticLuaFlavor = "lua51" | "lua52" | "lua53" | "lua55";
 
 export interface NormalizedRequest {
+  grade?: (count: number) => void;
   id: string;
   mode: "run" | "check";
   project: ProjectPayload;
@@ -71,6 +72,7 @@ export type LuauModule = typeof import("../lib/luauWebAsyncify");
 
 /** Everything execution needs from its host in order to reach a wasm build. */
 export interface RuntimeDependencies {
+  scheduler?: { now: () => number; sleep: (seconds: number) => Promise<void> };
   lua54Factory: LuaFactory;
   loadStaticLuaAssets(flavor: StaticLuaFlavor): Promise<StaticLuaAssets>;
   /** Defaults to the isolated Asyncify Luau bridge. */
@@ -158,12 +160,15 @@ export async function handleRun(
     const normalized = normalizeRequest(request);
     project = normalized.project;
     flavor = project.flavor;
+    let passedChecks: number | undefined;
+    if ("project" in request && request.gradeLesson) normalized.grade = (count) => { passedChecks = count; };
     await runProject(normalized, push, deps, observer);
 
     return {
       id: request.id,
       flavor,
       status: "ok",
+      ...(passedChecks === undefined ? {} : { passedChecks }),
       durationMs: performance.now() - startedAt,
       chunks: chunks.length ? chunks : [{ kind: "system", text: "Finished with no output." }]
     };
@@ -762,6 +767,7 @@ async function runLuau(
 
     state.setOutputHandlers(print, warn, warn);
     // LUAU_PRINT_BOOTSTRAP defines print and warn over these.
+    if (request.grade) state.env.set("__weblua_grade", request.grade, true);
     state.env.set("__weblua_print", print, true);
     state.env.set("__weblua_warn", warn, true);
     state.env.set("read", (format?: unknown) => reader.read(format), true);
@@ -780,7 +786,9 @@ async function runLuau(
     const modules: Record<string, unknown> = {};
     for (const [path, source] of sourceEntries(request.project)) {
       // "@path" reads as "path:3:" in messages, as the Luau CLI prints them.
-      const compiled = state.loadstring(source, `@${path}`, false);
+      // Only the lesson entry includes the hidden checks that define passed.
+      const script = request.grade && path === request.project.entry ? source + "\n__weblua_grade(passed)" : source;
+      const compiled = state.loadstring(script, `@${path}`, false);
       if (typeof compiled === "string") {
         throw new Error(compiled);
       }
@@ -793,8 +801,8 @@ async function runLuau(
     // The task scheduler's only links to the host: a clock, and a sleep that
     // luau-web's Asyncify bridge awaits, so output keeps streaming while a
     // task waits.
-    state.env.set("__weblua_clock", () => performance.now() / 1000, true);
-    state.env.set("__weblua_sleep", (seconds: unknown) => sleepSeconds(seconds), true);
+    state.env.set("__weblua_clock", deps.scheduler?.now ?? (() => performance.now() / 1000), true);
+    state.env.set("__weblua_sleep", deps.scheduler?.sleep ?? sleepSeconds, true);
 
     const bootstrap = state.loadstring(LUAU_REQUIRE_BOOTSTRAP, "__weblua_require", true);
     await bootstrap();

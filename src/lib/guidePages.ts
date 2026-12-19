@@ -22,6 +22,7 @@ const LUAU_SOURCES: Array<[string, string]> = [
 export const guidePages: Record<ToolPage, ArticlePage> = {
   "lua-vs-luau": {
     slug: "lua-vs-luau",
+    updated: "2026-10-31",
     title: "Lua vs Luau: differences, speed, and which to use",
     metaTitle: "Lua vs Luau: Differences, Syntax, and Speed Compared | Weblua",
     description:
@@ -230,6 +231,7 @@ print(total, string.format("%.3f s", os.clock() - start))`,
 
   "lua51-vs-lua54": {
     slug: "lua-5-1-vs-5-4",
+    updated: "2026-10-31",
     title: "Lua 5.1 vs 5.4: what changed and what breaks",
     metaTitle: "Lua 5.1 vs 5.4: Differences and Upgrade Guide | Weblua",
     description:
@@ -406,6 +408,7 @@ print("after")`,
 
   "pattern-tester": {
     slug: "lua-pattern-tester",
+    updated: "2026-12-19",
     title: "Lua patterns: a cheat sheet with examples",
     metaTitle: "Lua Pattern Tester Online: Test string.match and gsub | Weblua",
     description:
@@ -416,7 +419,7 @@ print("after")`,
       {
         heading: "How to use the tester",
         list: [
-          "Type a pattern and some text. Every match is highlighted the way `string.gmatch` finds it, and the table lists each match's byte positions and captures.",
+          "Type a pattern and some text. Lua matches bytes. When a match splits a UTF-8 character, the table shows the individual bytes in hexadecimal. Every match is highlighted the way `string.gmatch` finds it, and the table lists each match's byte positions and captures.",
           "The first match is what `string.find` and `string.match` return. A leading `^` anchors those two to the start, so there's at most one match.",
           "Add a replacement to see what `string.gsub` returns and how many replacements it made. `%1` stands for the first capture and `%0` for the whole match.",
           "Pick a runtime. The pattern runs on the real interpreter, because versions differ at the edges, as the version table below shows.",
@@ -620,6 +623,7 @@ print(count)`,
 
   "table-to-json": {
     slug: "lua-table-to-json",
+    updated: "2026-12-19",
     title: "Converting Lua tables to JSON, and back",
     metaTitle: "Lua Table to JSON Converter Online (and JSON to Lua) | Weblua",
     description:
@@ -702,6 +706,7 @@ print(toJson({ say = 'He said "hi"\n' }))`,
         heading: "JSON to a Lua table",
         text: [
           "Switch the direction with the button above the input and paste JSON. Objects become `key = value` fields, using `[\"key\"]` when a key isn't a valid Lua name or is a keyword such as `end`. Arrays become lists. Strings are escaped so they read back exactly.",
+          "The converter preserves large integer IDs when the browser supplies their original digits and the value fits a signed 64-bit integer. If it can't preserve an ID, it asks you to quote the digits as text.",
           "JSON `null` becomes `nil`. In an object that's harmless, since the key simply isn't there, but inside an array it leaves a hole: `[1, null, 3]` becomes `{ 1, nil, 3 }`, whose length Lua doesn't guarantee. If nulls matter, replace them with a sentinel value before converting."
         ]
       },
@@ -735,6 +740,7 @@ print(toJson({ say = 'He said "hi"\n' }))`,
 
   formatter: {
     slug: "lua-formatter",
+    updated: "2026-10-31",
     title: "How to format Lua and Luau code online",
     metaTitle: "Lua & Luau Formatter Online (StyLua) | Weblua",
     description:
@@ -810,6 +816,7 @@ print(area(3, 4), area(-1, 2))`,
 
   "type-checker": {
     slug: "luau-type-checker",
+    updated: "2026-12-19",
     title: "How to check Luau types online",
     metaTitle: "Luau Type Checker Online — Strict Mode in Your Browser | Weblua",
     description:
@@ -824,10 +831,10 @@ print(area(3, 4), area(-1, 2))`,
           rows: [
             ["Strict", "`--!strict`", "Every type error. Unannotated values are inferred, and anything it can't prove is an error."],
             ["Nonstrict", "`--!nonstrict`", "Only clear errors. Where inference is unsure, it assumes `any`."],
-            ["Off", "`--!nocheck`", "No type errors for the file. Lints still run."]
+            ["No check", "`--!nocheck`", "No type errors for the file. Lints still run when the analyzer is enabled."]
           ]
         },
-        text: ["The Types menu in the editor header sets the default for files without a comment. A comment must be the first line of the file to count."]
+        text: ["Strict and Nonstrict in the Types menu set the default for files without a comment. Put the comment on the first line. Analyzer off skips all type checks and lints, even for files marked `--!strict`. Check then reports syntax only."]
       },
       {
         heading: "What the checker knows",
@@ -887,6 +894,7 @@ end`,
 
   bytecode: {
     slug: "luau-bytecode-viewer",
+    updated: "2026-12-19",
     title: "Reading Luau bytecode",
     metaTitle: "Luau Bytecode Viewer — See What the Compiler Emits | Weblua",
     description:
@@ -938,7 +946,7 @@ end`,
       },
       {
         heading: "An example to compile",
-        text: ["This is the demo the page opens with. Open the Bytecode tab, then switch Optimize between 0 and 2 and watch the `for` loop and the constant change."],
+        text: ["This is the demo the page opens with. In the Bytecode tab, switch Optimize between 0 and 2 and watch the `for` loop and the constant change."],
         code: luau(
           `local function sumSquares(values: { number }): number
   local total = 0
@@ -969,6 +977,7 @@ print(sumSquares({ 1, 2, 3, 4 }), seconds)`,
 
   lua: {
     slug: "lua",
+    updated: "2026-12-19",
     title: "Run Lua online: Lua 5.1 to 5.5 in your browser",
     metaTitle: "Lua Playground — Run Lua 5.1 to 5.5 Online | Weblua",
     description:
@@ -1030,7 +1039,7 @@ print(table.concat(squares, ", "))`,
         text: [
           "Copy link shares the files, entry file, and Lua version. Copy iframe embed opens the same project in an iframe for a blog or tutorial. Preset Input and any previous output stay in the browser where you ran the project. If your code calls `io.read`, put sample input and expected output next to the link or embed so readers know what to enter.",
           "Before publishing, open the link or the page containing the iframe in a private window. Run once with Input empty, then enter the example input and rerun to check that it produces the documented output.",
-          "Code on this page isn't saved between visits. The [playground](/playground) keeps a draft and named projects in your browser and works offline once loaded."
+          "Choose Save as project to keep your changes in this browser. Named projects save automatically. This page opens on a fresh demo each visit and leaves your [playground](/playground) draft alone."
         ]
       }
     ],
@@ -1050,6 +1059,7 @@ print(table.concat(squares, ", "))`,
 
   luau: {
     slug: "luau",
+    updated: "2026-12-19",
     title: "Run Luau online, with type checking",
     metaTitle: "Luau Playground — Run and Type-Check Luau Online | Weblua",
     description:
@@ -1114,7 +1124,7 @@ print(table.concat(squares, ", "))`,
       ["Can I run Roblox scripts here?", "The parts that are plain Luau, yes. Anything that uses the engine, such as `game`, `Instance`, `Vector3`, or events, needs Roblox Studio."],
       ["Is this the official Luau?", "It's the open-source Luau compiler, VM, and type checker compiled to WebAssembly. Weblua adds the `task` library and a `read` function for input."],
       ["Does it work on a Chromebook?", "Yes. It runs in any modern browser, with nothing to install."],
-      ["Is my code saved?", "Code on this page isn't. The [playground](/playground) keeps a draft and named projects in your browser, and Copy link shares a project as a URL."]
+      ["Is my code saved?", "The demo is temporary. Choose Save as project to keep it in this browser. Named projects save automatically, and Copy link shares a snapshot."]
     ],
     related: [
       ["Learn Luau, free", "/learn-luau"],

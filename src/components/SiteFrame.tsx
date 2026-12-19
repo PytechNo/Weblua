@@ -197,3 +197,18 @@ export function SiteFrame({ theme, onToggleTheme, current, children }: SiteFrame
     </div>
   );
 }
+
+export function NotFound({ theme, onToggleTheme }: Pick<SiteFrameProps, "theme" | "onToggleTheme">) {
+  return (
+    <SiteFrame theme={theme} onToggleTheme={onToggleTheme}>
+      <main className="page" id="content">
+        <header className="page-hero">
+          <p className="page-kicker">404</p>
+          <h1>Page not found</h1>
+          <p className="page-lead">Check the address, browse <a href="/examples">examples</a> or continue a <a href="/learn-luau">Luau lesson</a>.</p>
+          <a className="button button-primary" href="/playground">Open the playground</a>
+        </header>
+      </main>
+    </SiteFrame>
+  );
+}

@@ -9,11 +9,13 @@ initTelemetry();
 
 // Production only: a worker caching the dev server's unhashed modules would serve stale code.
 if (import.meta.env.PROD && "serviceWorker" in navigator) {
+  const needsBackfill = !navigator.serviceWorker.controller;
   window.addEventListener("load", () => {
     void navigator.serviceWorker
       .register("/sw.js")
       .then(() => navigator.serviceWorker.ready)
       .then(async () => {
+        if (!needsBackfill) return;
         // This visit's files loaded before the worker took control, so add them
         // now. "weblua-v1" is public/sw.js's CACHE.
         const cache = await caches.open("weblua-v1");
@@ -24,7 +26,9 @@ if (import.meta.env.PROD && "serviceWorker" in navigator) {
             .map((entry) => entry.name)
             .filter((name) => new URL(name).origin === window.location.origin)
         ];
-        await Promise.allSettled(urls.map((url) => cache.add(url)));
+        await Promise.allSettled([...new Set(urls)].map(async (url) => {
+          if (!(await cache.match(url, { ignoreVary: true }))) await cache.add(url);
+        }));
       })
       .catch(() => {
         // Blocked storage or a third-party embed: the app works as before, online.

@@ -97,6 +97,8 @@ export interface Exercise {
 }
 
 export interface ArticlePage {
+  /** ISO date of the last meaningful content change, when known. */
+  updated?: string;
   slug: string;
   /** The page's <h1>. */
   title: string;
@@ -134,6 +136,3 @@ export const luau = (code: string, outputs: CodeBlock["outputs"]): CodeBlock => 
 
 /** Marks a value that isn't data, such as a function, for a trace. */
 export const raw = (text: string): { raw: string } => ({ raw: text });
-
-/** When the site's articles last changed; shown on each page and in its structured data. */
-export const CONTENT_UPDATED = "2026-10-31";

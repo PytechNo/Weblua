@@ -24,7 +24,7 @@ beforeEach(() => {
   vi.mocked(trackEvent).mockClear();
   vi.mocked(runSnippet).mockImplementation((_code, flavor) => ({
     id: "test", stop: vi.fn(), result: Promise.resolve({ id: "test", flavor, status, durationMs: 1,
-      chunks: [{ kind: "stdout", text: '{"private":"content"}' }] })
+      chunks: [{ kind: "stdout", text: '__WEBLUA_JSON__{"private":"content"}' }] })
   }));
   container = document.createElement("div");
   document.body.append(container);
@@ -41,6 +41,44 @@ afterEach(async () => {
 async function settle() { await act(() => vi.advanceTimersByTimeAsync(300)); }
 async function click(element: Element) { await act(() => (element as HTMLElement).click()); }
 function events(name: string) { return vi.mocked(trackEvent).mock.calls.filter(([event]) => event === name); }
+
+describe("tool results", () => {
+  it("disables Swap and Copy immediately when a new Lua input is waiting to run", async () => {
+    await act(() => root.render(<Tools tool="table-to-json" theme="dark" onToggleTheme={() => {}} />));
+    await settle();
+    const swap = container.querySelector<HTMLButtonElement>(".tool-heading-row .button")!;
+    const copy = container.querySelector<HTMLButtonElement>('[aria-label="Copy JSON"]')!;
+    expect(copy.disabled).toBe(false);
+    await click(container.querySelectorAll(".tool-presets button")[1]);
+    const source = container.querySelector("textarea")!;
+    expect(source.value).toContain("Ada");
+    expect(swap.disabled).toBe(true);
+    expect(copy.disabled).toBe(true);
+    await click(swap);
+    expect(source.value).toContain("Ada");
+    await settle();
+    expect(swap.disabled).toBe(false);
+    expect(copy.disabled).toBe(false);
+  });
+
+  it("marks a split character once and distinguishes byte matches from UTF-8 text", async () => {
+    history.replaceState(null, "", "/lua-pattern-tester#p=.&s=%C3%A9&r=%250");
+    vi.mocked(runSnippet).mockReturnValueOnce({
+      id: "bytes", stop: vi.fn(), result: Promise.resolve({
+        id: "bytes", flavor: "lua54", status: "ok", durationMs: 1,
+        chunks: ["M 1 1", "M 2 2", "G 2 C3A9"].map((text) => ({ kind: "stdout" as const, text }))
+      })
+    });
+    await act(() => root.render(<Tools tool="pattern-tester" theme="dark" onToggleTheme={() => {}} />));
+    await settle();
+    expect(container.querySelector(".pattern-subject")?.textContent).toBe("é");
+    expect(container.querySelectorAll(".pattern-subject mark")).toHaveLength(1);
+    expect(Array.from(container.querySelectorAll(".tool-table tbody td:nth-child(3)"), (cell) => cell.textContent))
+      .toEqual(["hex C3", "hex A9"]);
+    expect(container.querySelector(".tool-output")?.textContent).toBe("é");
+    history.replaceState(null, "", "/");
+  });
+});
 
 describe("feature adoption telemetry", () => {
   it("distinguishes real pattern-tool use from the initial demo and limits automatic result events", async () => {
@@ -117,13 +155,15 @@ describe("feature adoption telemetry", () => {
     const page = lessonPages[0];
     await act(() => root.render(<StrictMode>{lesson(page)}</StrictMode>));
     const frame = container.querySelector("iframe")!;
-    async function message(output: string, origin = location.origin, source: Window | null = frame.contentWindow) {
-      await act(() => window.dispatchEvent(new MessageEvent("message", { origin, source, data: { type: "weblua:run", output } })));
+    async function message(output: string, origin = location.origin, source: Window | null = frame.contentWindow, passedChecks = page.exercise!.checks.length, status = "ok") {
+      await act(() => window.dispatchEvent(new MessageEvent("message", { origin, source, data: { type: "weblua:run", output, passedChecks, status } })));
     }
     await message(ALL_PASSED, "https://other.example");
     await message(ALL_PASSED, location.origin, window);
     expect(events("lesson_complete")).toHaveLength(0);
-    await message("Not yet");
+    await message(ALL_PASSED, location.origin, frame.contentWindow, 0);
+    await message(ALL_PASSED, location.origin, frame.contentWindow, page.exercise!.checks.length, "error");
+    expect(events("lesson_complete")).toHaveLength(0);
     await message(ALL_PASSED);
     await message(ALL_PASSED);
     expect(events("exercise_result").map(([, data]) => data?.status)).toEqual(["failed", "passed"]);
@@ -136,7 +176,7 @@ describe("feature adoption telemetry", () => {
     await act(() => root.render(lesson(lessonPages[0])));
     const frame = container.querySelector("iframe")!;
     for (let i = 0; i < 2; i++) await act(() => window.dispatchEvent(new MessageEvent("message", {
-      origin: location.origin, source: frame.contentWindow, data: { type: "weblua:run", output: ALL_PASSED }
+      origin: location.origin, source: frame.contentWindow, data: { type: "weblua:run", status: "ok", passedChecks: lessonPages[0].exercise!.checks.length, output: ALL_PASSED }
     })));
     expect(events("lesson_complete")).toHaveLength(1);
     expect(container.textContent).toContain("Lesson complete");

@@ -53,6 +53,9 @@ describe("app routes", () => {
 
   it("resolves embed routes", () => {
     expect(getAppRoute("/embed", "")).toEqual({ mode: "embed" });
-    expect(getAppRoute("/embed/anything", "")).toEqual({ mode: "embed" });
+  });
+
+  it.each(["/embed/anything", "/lua/extra", "/missing-page", "/examples/a/b"])("rejects unknown route %s", (path) => {
+    expect(getAppRoute(path, "").mode).toBe("not-found");
   });
 });

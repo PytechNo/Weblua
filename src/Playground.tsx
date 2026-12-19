@@ -1,9 +1,10 @@
-import { indentLess, indentMore, redo, undo } from "@codemirror/commands";
+import { historyField, indentLess, indentMore, redo, undo } from "@codemirror/commands";
 import { defaultHighlightStyle, syntaxHighlighting } from "@codemirror/language";
 import { type Diagnostic as CmDiagnostic, forceLinting, lintGutter, linter } from "@codemirror/lint";
 import { oneDarkHighlightStyle } from "@codemirror/theme-one-dark";
-import { Compartment } from "@codemirror/state";
+import { Compartment, type EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
+import { useAutosave, type SaveState } from "./lib/useAutosave";
 import CodeMirror, { type ReactCodeMirrorRef } from "@uiw/react-codemirror";
 import {
   Check,
@@ -43,6 +44,7 @@ import {
   type UIEvent,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -123,7 +125,7 @@ type Theme = "dark" | "light";
 const typeModeOptions: Array<{ value: LuauTypeMode; label: string }> = [
   { value: "strict", label: "Strict" },
   { value: "nonstrict", label: "Nonstrict" },
-  { value: "off", label: "Off" }
+  { value: "off", label: "Analyzer off" }
 ];
 
 const compilerLevels: CompilerLevel[] = [0, 1, 2];
@@ -165,7 +167,30 @@ const KEY_BAR_CHARACTERS = ["(", ")", "{", "}", "[", "]", '"', "=", ".", ":", ",
 /** Line wrapping, switched without rebuilding the editor's extensions. */
 const wrapCompartment = new Compartment();
 
-type SaveState = "saving" | "saved" | "failed" | "memory";
+type ProjectSummary = Pick<StoredWorkspaceProject, "id" | "name" | "updatedAt">;
+const summary = ({ id, name, updatedAt }: StoredWorkspaceProject): ProjectSummary => ({ id, name, updatedAt });
+const historyFields = { history: historyField };
+type DocumentHistory = Map<string, ReturnType<EditorState["toJSON"]>>;
+
+/** History belongs to a single document. Restore only a matching version. */
+function FileEditor({ history, path, ...props }: React.ComponentProps<typeof CodeMirror> & {
+  history: DocumentHistory;
+  path: string;
+}) {
+  const view = useRef<EditorView | null>(null);
+  const [initialState] = useState(() => {
+    const json = history.get(path);
+    return json && json.doc === props.value ? { json, fields: historyFields } : undefined;
+  });
+  useLayoutEffect(() => () => {
+    if (view.current) history.set(path, view.current.state.toJSON(historyFields));
+  }, [history, path]);
+  return <CodeMirror {...props} initialState={initialState} onCreateEditor={(editor, state) => {
+    view.current = editor;
+    editor.contentDOM.setAttribute("aria-label", "Code for " + path);
+    props.onCreateEditor?.(editor, state);
+  }} />;
+}
 
 /** Pause after the last keystroke before the open file is recompiled. */
 const BYTECODE_DELAY_MS = 250;
@@ -361,7 +386,13 @@ export default function Playground({ theme, onToggleTheme, isEmbed, tool }: Play
   /** A lesson exercise's checks, appended out of sight whenever the code runs or is linted. */
   const checksRef = useRef("");
   const [workspace, setWorkspace] = useState<Workspace>(() => defaultWorkspace(tool));
-  const [projects, setProjects] = useState<StoredWorkspaceProject[]>([]);
+  const [projects, setProjects] = useState<ProjectSummary[]>([]);
+  const [linked, setLinked] = useState(false);
+  const [fallbackLink, setFallbackLink] = useState("");
+  const [documents, setDocuments] = useState(() => ({ key: 0, history: new Map() as DocumentHistory }));
+  const operation = useRef(0);
+  const [resultSource, setResultSource] = useState<Pick<Workspace, "project" | "stdin"> | null>(null);
+  const [syntaxOnly, setSyntaxOnly] = useState(false);
   const [result, setResult] = useState<RunResult | null>(null);
   /** The same run on the Compare runtime. Null whenever the output pane shows one result. */
   const [compareResult, setCompareResult] = useState<RunResult | null>(null);
@@ -383,8 +414,13 @@ export default function Playground({ theme, onToggleTheme, isEmbed, tool }: Play
   const [notice, setNotice] = useState<string | null>(null);
   /** What the notice's Undo button restores, while that notice is up. */
   const [undoable, setUndoable] = useState<{ notice: string; workspace: Workspace } | null>(null);
-  const [saveState, setSaveState] = useState<SaveState | null>(null);
-  const [editorOptions, setEditorOptions] = useState<EditorOptions>(readEditorOptions);
+  const { state: saveState, flush, saved } = useAutosave(workspace, isHydrated && !isEmbed, keepsDraft && !linked);
+  const [naming, setNaming] = useState(false);
+  const [editorOptions, setEditorOptions] = useState<EditorOptions>(() => readEditorOptions(!!tool && window.matchMedia?.(NARROW_QUERY).matches));
+  const changeEditorOptions = (options: EditorOptions) => {
+    setEditorOptions(options);
+    storeEditorOptions(options);
+  };
   const [copiedInput, setCopiedInput] = useState(false);
   const [copiedOutput, setCopiedOutput] = useState(false);
   const [inputOpen, setInputOpen] = useState(false);
@@ -400,7 +436,7 @@ export default function Playground({ theme, onToggleTheme, isEmbed, tool }: Play
   // Phones keep tabs even when tall: with the keyboard open, a stacked editor would be a sliver.
   const layout = !compact ? "" : !narrow ? " is-compact" : isEmbed && tall ? " is-compact is-stacked" : " is-compact is-tabbed";
   const tabbed = layout.endsWith("is-tabbed");
-  const [phonePane, setPhonePane] = useState<"editor" | "output">("editor");
+  const [phonePane, setPhonePane] = useState<"editor" | "output">(tool === "bytecode" ? "output" : "editor");
   const menuRef = useRef<HTMLDialogElement>(null);
   const [openInWebluaUrl, setOpenInWebluaUrl] = useState("/playground");
   // Touch devices get the system share sheet, which has its own Copy action.
@@ -410,7 +446,7 @@ export default function Playground({ theme, onToggleTheme, isEmbed, tool }: Play
   const [bytecode, setBytecode] = useState<BytecodeState | null>(null);
   const importRef = useRef<HTMLInputElement>(null);
   const editorRef = useRef<ReactCodeMirrorRef>(null);
-  const skipNextAutosave = useRef(false);
+  const transition = useRef(0);
   /** The run in flight, so Stop and unmount can end it. Null when idle. */
   const runRef = useRef<RunHandle | null>(null);
   const automaticRun = useRef(false);
@@ -435,7 +471,7 @@ export default function Playground({ theme, onToggleTheme, isEmbed, tool }: Play
 
   const refreshProjects = useCallback(async () => {
     if (isEmbed) return;
-    setProjects(await workspaceStore.listProjects());
+    setProjects((await workspaceStore.listProjects()).map(summary));
   }, [isEmbed]);
 
   useEffect(() => {
@@ -473,18 +509,24 @@ export default function Playground({ theme, onToggleTheme, isEmbed, tool }: Play
         if (how && !(gistId && !shared)) trackEvent("content_open", {
           how, status: shared ? "ok" : "error", ...(shared ? { flavor: shared.flavor } : { reason: "invalid" })
         });
+        if (how && !shared && !gistId) setNotice("This link could not be opened. Your draft is unchanged.");
         if (shared) {
           if (lesson && linkedExample && !("project" in linkedExample)) checksRef.current = linkedExample.checks ?? "";
-          setWorkspace(workspaceFromProject(shared));
+          setLinked(!isEmbed);
+          setWorkspace({ ...workspaceFromProject(shared), stdin: linkedExample && "stdin" in linkedExample ? linkedExample.stdin ?? "" : "" });
         } else if (draft) {
-          setWorkspace(draft);
+          // A tool may have updated the named record since this draft was saved.
+          const record = savedProjects.find((p) => p.id === draft.activeProjectId);
+          const restored = record?.workspace ?? { ...draft, activeProjectId: undefined };
+          saved.current = restored;
+          setWorkspace(restored);
+          if (draft.activeProjectId && !record) setNotice("The saved project is missing. Recovered a draft copy.");
         }
-        setProjects(savedProjects);
+        setProjects(savedProjects.map(summary));
       } catch (error) {
-        // A truncated share hash throws while decoding. The default workspace
-        // is a fine fallback, but the editor now waits on this flag, so it has
-        // to be set on every path or a bad link renders an empty pane forever.
         if (!cancelled) {
+          setNotice("Could not open this workspace. Your previous draft is unchanged.");
+          setLinked(!isEmbed);
           if (how) trackEvent("content_open", { how, status: "error", reason: "decode" });
           else trackEvent("action_failed", { action: "project_restore", reason: "storage" });
           reportRuntimeError(error);
@@ -501,30 +543,10 @@ export default function Playground({ theme, onToggleTheme, isEmbed, tool }: Play
   }, [isEmbed, keepsDraft, lesson]);
 
   useEffect(() => {
-    if (!isHydrated || !keepsDraft) return;
-    if (skipNextAutosave.current) {
-      skipNextAutosave.current = false;
-      return;
-    }
-
-    setSaveState("saving");
-    let cancelled = false;
-    const timer = window.setTimeout(() => {
-      void workspaceStore.saveWorkspace(workspace).then((saved) => {
-        if (cancelled) return;
-        // Memory mode "saves" fine but forgets on reload, so it is not "Saved".
-        setSaveState(!saved ? "failed" : workspaceStore.mode === "memory" ? "memory" : "saved");
-      });
-    }, 450);
-
-    return () => {
-      cancelled = true;
-      window.clearTimeout(timer);
-    };
-  }, [keepsDraft, isHydrated, workspace]);
+    if (libraryOpen) void refreshProjects();
+  }, [libraryOpen, refreshProjects]);
 
   useEffect(() => {
-    storeEditorOptions(editorOptions);
     // A lesson's editor is a narrow column with no menu to turn wrapping on, so it always wraps.
     editorRef.current?.view?.dispatch({ effects: wrapCompartment.reconfigure(lesson || editorOptions.wrap ? EditorView.lineWrapping : []) });
   }, [editorOptions, lesson]);
@@ -549,7 +571,11 @@ export default function Playground({ theme, onToggleTheme, isEmbed, tool }: Play
   const compareWith = compareFlavor !== workspace.project.flavor ? compareFlavor : null;
 
   const execute = useCallback(async () => {
-    if (runRef.current) return;
+    if (runRef.current || !editorReady) return;
+    const token = ++operation.current;
+    setResultSource({ project: workspace.project, stdin: workspace.stdin });
+    setSyntaxOnly(false);
+    setIsChecking(false);
 
     const flavor = workspace.project.flavor;
     const trigger = automaticRun.current ? "auto" : "manual";
@@ -562,14 +588,16 @@ export default function Playground({ theme, onToggleTheme, isEmbed, tool }: Play
     setPhonePane("output");
 
     try {
-      // Output is accumulated outside state: several worker messages can
-      // arrive between renders, and each one needs the full list so far.
+      // Keep a bounded preview plus one entry to signal overflow. The runner
+      // supplies the complete log once the worker finishes.
       const start = (project: ProjectPayload, show: (result: RunResult) => void): RunHandle => {
         let live: OutputChunk[] = [];
         const handle = runProject(project, workspace.stdin, {
           timeoutMs,
+          gradeLesson: !!checksRef.current,
           onOutput: (chunks) => {
-            live = [...live, ...chunks];
+            if (operation.current !== token) return;
+            live = live.concat(chunks).slice(-MAX_VISIBLE_CHUNKS - 1);
             show({ id: handle.id, flavor: project.flavor, status: "ok", durationMs: 0, chunks: live });
           }
         });
@@ -586,7 +614,8 @@ export default function Playground({ theme, onToggleTheme, isEmbed, tool }: Play
       };
 
       // Compare runs both runtimes at once, each in its own worker.
-      const project = withChecks(workspace.project, checksRef.current);
+      const checks = checksRef.current;
+      const project = withChecks(workspace.project, checks);
       const handle = start(project, setResult);
       const other = compareWith ? start({ ...project, flavor: compareWith }, setCompareResult) : null;
       if (!other) setCompareResult(null);
@@ -600,16 +629,18 @@ export default function Playground({ theme, onToggleTheme, isEmbed, tool }: Play
       };
 
       const [nextResult, nextOther] = await Promise.all([handle.result, other?.result ?? null]);
+      if (operation.current !== token) return;
       setResult(nextResult);
       setCompareResult(nextOther);
       // Weblua's own lesson pages mark an exercise done from this. The target
       // origin keeps the output from reaching third-party pages that embed us.
       if (isEmbed && window.parent !== window) {
         const output = nextResult.chunks.filter((chunk) => chunk.kind === "stdout").map((chunk) => chunk.text).join("\n");
-        window.parent.postMessage({ type: "weblua:run", status: nextResult.status, output }, window.location.origin);
+        window.parent.postMessage({ type: "weblua:run", status: nextResult.status, output, passedChecks: nextResult.passedChecks }, window.location.origin);
       }
       trackEvent("run", { flavor, trigger, status: nextResult.status, timeoutMs, ...(compareWith ? { compare: compareWith } : {}) });
     } catch (error) {
+      if (operation.current !== token) return;
       trackEvent("run", { flavor, trigger, status: "error", reason: "runtime", timeoutMs });
       reportRuntimeError(error);
       setCompareResult(null);
@@ -621,10 +652,12 @@ export default function Playground({ theme, onToggleTheme, isEmbed, tool }: Play
         chunks: [{ kind: "stderr", text: error instanceof Error ? error.message : String(error) }]
       });
     } finally {
-      runRef.current = null;
-      setIsRunning(false);
+      if (operation.current === token) {
+        runRef.current = null;
+        setIsRunning(false);
+      }
     }
-  }, [compareWith, isEmbed, longRuns, workspace]);
+  }, [compareWith, isEmbed, longRuns, workspace, editorReady]);
 
   // "Run it here" on an article swaps in `/embed#example=…&run=1`, already
   // pressed. Only Weblua's own examples run unasked, never shared code.
@@ -661,6 +694,8 @@ export default function Playground({ theme, onToggleTheme, isEmbed, tool }: Play
   }, [isEmbed, workspace.project]);
 
   const runCheck = useCallback(async () => {
+    if (runRef.current || !editorReady) return;
+    const token = ++operation.current;
     trackEvent("check_start", { flavor: workspace.project.flavor, types: typeMode });
     setIsChecking(true);
     setNotice(null);
@@ -672,6 +707,7 @@ export default function Playground({ theme, onToggleTheme, isEmbed, tool }: Play
       const { entry, files } = workspace.project;
       const checks = checksRef.current;
       const checked = await checkProject(withChecks(workspace.project, checks), workspace.activeFile, { typeMode });
+      if (operation.current !== token) return;
       // Whatever the hidden checks themselves trip over is not the learner's to fix.
       const shownLines = files[entry].split("\n").length;
       if (checked && checks) checked.diagnostics = checked.diagnostics.filter((diagnostic) => (diagnostic.file ?? entry) !== entry || diagnostic.line <= shownLines);
@@ -696,10 +732,14 @@ export default function Playground({ theme, onToggleTheme, isEmbed, tool }: Play
         text: formatDiagnostic(diagnostic, workspace.activeFile)
       }));
 
+      const syntaxOnly = isLuau && !checked.typeChecked;
+      setSyntaxOnly(syntaxOnly);
+      setResultSource({ project: workspace.project, stdin: workspace.stdin });
       if (chunks.length === 0) {
         chunks.push({
           kind: "system",
-          text: checked.typeChecked
+          text: syntaxOnly ? "Syntax only. All files compiled."
+            : checked.typeChecked
             ? "Check passed: every project file compiled and type-checked cleanly."
             : "Check passed: every project file compiled cleanly."
         });
@@ -725,13 +765,14 @@ export default function Playground({ theme, onToggleTheme, isEmbed, tool }: Play
         chunks
       });
     } catch (error) {
+      if (operation.current !== token) return;
       trackEvent("check", { flavor: workspace.project.flavor, status: "error", reason: "runtime", types: typeMode });
       reportRuntimeError(error);
       setNotice("Check could not run. Try again.");
     } finally {
-      setIsChecking(false);
+      if (operation.current === token) setIsChecking(false);
     }
-  }, [typeMode, workspace]);
+  }, [typeMode, workspace, editorReady]);
 
   /**
    * Formats the open file with StyLua, loaded on first use. The result is
@@ -754,6 +795,7 @@ export default function Playground({ theme, onToggleTheme, isEmbed, tool }: Play
     try {
       const formatted = await formatLua(source, project.flavor);
       trackEvent("format", { flavor: project.flavor, status: formatted.ok ? "ok" : "error" });
+      if (editorRef.current?.view !== view) return;
       if (!formatted.ok) {
         setNotice(formatted.message);
         return;
@@ -774,6 +816,7 @@ export default function Playground({ theme, onToggleTheme, isEmbed, tool }: Play
 
   useEffect(() => {
     const handleKeydown = (event: KeyboardEvent) => {
+      if (document.querySelector("dialog[open]")) return;
       // event.code, because Alt changes event.key on macOS.
       if (event.shiftKey && event.altKey && !event.ctrlKey && !event.metaKey && event.code === "KeyF") {
         event.preventDefault();
@@ -853,8 +896,8 @@ export default function Playground({ theme, onToggleTheme, isEmbed, tool }: Play
       luauIntelligence(() => ({ ...workspaceRef.current, typeMode: typeModeRef.current }))
     );
 
-    return [language, liveLinter, lintGutter(), selectionLayer, wrapCompartment.of(lesson || readEditorOptions().wrap ? EditorView.lineWrapping : [])];
-  }, [lesson]);
+    return [language, liveLinter, lintGutter(), selectionLayer, wrapCompartment.of(lesson || editorOptions.wrap ? EditorView.lineWrapping : [])];
+  }, [lesson, editorOptions.wrap]);
 
   // A stable lint source no longer re-runs just because the extension array
   // was rebuilt, so ask for a pass when the runtime, the open file, or the
@@ -886,9 +929,10 @@ export default function Playground({ theme, onToggleTheme, isEmbed, tool }: Play
   const showBytecode = outputTab === "bytecode" && workspace.project.flavor === "luau";
   const optimizeOverride = showBytecode ? optimizeHotComment(activeCode) : null;
 
-  // The last listing stays up while the next compiles, so typing does not
-  // flash the pane.
+  // Invalidate the listing as soon as its inputs change. A stale listing
+  // must not be available to Copy while the compiler catches up.
   useEffect(() => {
+    setBytecode(null);
     if (!showBytecode) return;
 
     let cancelled = false;
@@ -903,25 +947,70 @@ export default function Playground({ theme, onToggleTheme, isEmbed, tool }: Play
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [activeCode, bytecodeOptions, showBytecode, workspace.activeFile]);
+  }, [activeCode, bytecodeOptions, showBytecode, workspace.activeFile, documents.key]);
 
   const openBytecode = () => {
     if (!showBytecode) trackEvent("open_bytecode");
     setOutputTab("bytecode");
   };
 
-  const loadExample = (id: string) => {
+  // The outgoing edit must reach its own destination before we start saving
+  // the incoming workspace. A later click or keystroke invalidates the switch.
+  const prepareSwitch = async (preserveDraft = true) => {
+    const token = ++transition.current;
+    const current = () => token === transition.current && workspaceRef.current === workspace;
+    if (!isEmbed && !(await flush())) {
+      setLibraryOpen(false);
+      setNotice("Could not save your changes. Export this project before switching.");
+      return false;
+    }
+    if (!current()) return false;
+    if (preserveDraft && keepsDraft && !linked && !workspace.activeProjectId) {
+      const empty = !workspace.stdin && Object.keys(workspace.project.files).length === 1
+        && !workspace.project.files[workspace.project.entry];
+      const unchanged = empty || examples.some((item) => exampleMatchesProject(item, workspace.project)
+        && workspace.stdin === ("stdin" in item ? item.stdin ?? "" : ""));
+      if (!unchanged) {
+        const durable = workspaceStore.mode === "indexeddb";
+        const backup = await workspaceStore.createProject("Recovered draft · " + formatProjectDate(Date.now()), workspace);
+        if (!backup || (durable && workspaceStore.mode === "memory")) {
+          setLibraryOpen(false);
+          setNotice("Could not keep the previous draft. Export it before switching.");
+          return false;
+        }
+        await refreshProjects();
+      }
+    }
+    return current() ? current : false;
+  };
+
+  const replaceWorkspace = (next: Workspace) => {
+    ++operation.current;
+    runRef.current?.stop();
+    runRef.current = null;
+    setIsRunning(false);
+    setIsChecking(false);
+    clearOutput();
+    setResultSource(null);
+    setBytecode(null);
+    setFallbackLink("");
+    setPhonePane("editor");
+    setLibraryOpen(false);
+    setDocuments((previous) => ({ key: previous.key + 1, history: new Map() }));
+    setWorkspace(next);
+  };
+
+  const loadExample = async (id: string) => {
     const example = examples.find((item) => item.id === id);
-    if (!example) return;
+    if (!example || !(await prepareSwitch())) return;
     setTelemetryContent({ example: example.id });
     trackEvent("example_select", { example: example.id, flavor: projectForExample(example).flavor });
 
-    setWorkspace({
+    replaceWorkspace({
       ...workspaceFromProject(projectForExample(example)),
       stdin: "stdin" in example ? example.stdin ?? "" : "",
       activeProjectId: undefined
     });
-    clearOutput();
     setNotice(`Loaded ${example.title}.`);
   };
 
@@ -955,6 +1044,7 @@ export default function Playground({ theme, onToggleTheme, isEmbed, tool }: Play
         return;
       }
       const project = upsertProjectFile(workspace.project, path, "");
+      documents.history.delete(path);
       setWorkspace({ ...workspace, project, activeFile: path });
       trackEvent("file", { action: "add", files: Object.keys(project.files).length });
     } catch (error) {
@@ -969,6 +1059,7 @@ export default function Playground({ theme, onToggleTheme, isEmbed, tool }: Play
 
     try {
       const project = renameProjectFile(workspace.project, workspace.activeFile, path);
+      documents.history.delete(path);
       setWorkspace({ ...workspace, project, activeFile: path });
       trackEvent("file", { action: "rename" });
     } catch (error) {
@@ -1021,13 +1112,12 @@ export default function Playground({ theme, onToggleTheme, isEmbed, tool }: Play
     if (!shareUrl) {
       trackEvent("action_failed", { action: "copy_share", reason: "too-large" });
       setNotice(
-        `This project is too large for a link. Export it, add the ${PROJECT_EXPORT_EXTENSION} file to a GitHub gist, then open the gist from Projects for a short link.`
+        `This project is too large for a link. Export it as a .weblua.json file instead.`
       );
       return;
     }
 
-    // In the address bar first, so the link can still be copied from there if the clipboard refuses.
-    window.history.replaceState(null, "", new URL(shareUrl).hash);
+    setFallbackLink("");
     if (nativeShare) {
       try {
         await navigator.share({ title: "Weblua project", url: shareUrl });
@@ -1046,11 +1136,8 @@ export default function Playground({ theme, onToggleTheme, isEmbed, tool }: Play
       trackEvent("copy_share", { flavor: workspace.project.flavor, method: "clipboard" });
     } catch {
       trackEvent("action_failed", { action: "copy_share", reason: "clipboard" });
-      setNotice(
-        isEmbed
-          ? "Could not copy the share link."
-          : "Could not copy the link. It is in the address bar; copy it from there."
-      );
+      setFallbackLink(shareUrl);
+      setNotice("Select and copy this link.");
     }
   };
 
@@ -1099,7 +1186,7 @@ export default function Playground({ theme, onToggleTheme, isEmbed, tool }: Play
     if (!embedUrl) {
       trackEvent("action_failed", { action: "copy_embed", reason: "too-large" });
       setNotice(
-        `This project is too large for an embed link. Export it, add the ${PROJECT_EXPORT_EXTENSION} file to a GitHub gist, and embed /embed#gist= followed by the gist's ID.`
+        `This project is too large for a link. Export it as a .weblua.json file instead.`
       );
       return;
     }
@@ -1119,25 +1206,22 @@ export default function Playground({ theme, onToggleTheme, isEmbed, tool }: Play
     setTelemetryContent({});
     trackEvent("project", { action: "reset", flavor: workspace.project.flavor });
     const previous = workspace;
-    skipNextAutosave.current = true;
-    setWorkspace(defaultWorkspace(tool));
-    clearOutput();
+    if (!(await prepareSwitch(false))) return;
+    replaceWorkspace(defaultWorkspace(tool));
     offerUndo("Started over.", previous);
-    window.history.replaceState(null, "", tool ? `/${TOOL_PATHS[tool]}` : "/playground");
-    if (keepsDraft) await workspaceStore.clearDraft();
+    if (!linked && !isEmbed) window.history.replaceState(null, "", tool ? `/${TOOL_PATHS[tool]}` : "/playground");
   };
 
   const undoLast = () => {
     if (!undoable) return;
-    setWorkspace(undoable.workspace);
+    replaceWorkspace(undoable.workspace);
     setUndoable(null);
     setNotice(null);
   };
 
   /** Opens `file` at a reported line, from a link in the output. */
   const pendingJump = useRef<{ line: number; column?: number } | null>(null);
-  const moveCursor = useCallback((line: number, column = 1) => {
-    const view = editorRef.current?.view;
+  const moveCursor = useCallback((line: number, column = 1, view = editorRef.current?.view) => {
     if (!view) return;
     const target = view.state.doc.line(Math.min(Math.max(line, 1), view.state.doc.lines));
     const anchor = target.from + Math.min(Math.max(column - 1, 0), target.length);
@@ -1153,13 +1237,6 @@ export default function Playground({ theme, onToggleTheme, isEmbed, tool }: Play
     pendingJump.current = { line, column };
     updateWorkspace((current) => ({ ...current, activeFile: file }));
   };
-  // The editor's own effect has swapped in the new file's text by the time this runs.
-  useEffect(() => {
-    const jump = pendingJump.current;
-    if (!jump) return;
-    pendingJump.current = null;
-    moveCursor(jump.line, jump.column);
-  }, [moveCursor, workspace.activeFile]);
 
   /** For the key bar: runs an editor command or types text, keeping the keyboard up. */
   const editorKey = (action: (view: EditorView) => unknown) => {
@@ -1169,28 +1246,47 @@ export default function Playground({ theme, onToggleTheme, isEmbed, tool }: Play
     view.focus();
   };
 
-  const newProject = () => {
+  const newProject = async () => {
+    if (!(await prepareSwitch())) return;
     setTelemetryContent({});
     trackEvent("project", { action: "new", flavor: workspace.project.flavor });
-    setWorkspace(createDefaultWorkspace(workspace.project.flavor));
-    clearOutput();
-    setLibraryOpen(false);
+    replaceWorkspace(createDefaultWorkspace(workspace.project.flavor));
     setNotice("Started a new local workspace.");
   };
 
-  const saveAsProject = async () => {
-    const name = window.prompt("Project name", defaultProjectName(workspace))?.trim();
-    if (!name) return;
-    const saved = await workspaceStore.createProject(name, workspace);
-    if (!saved) {
+  const saveAsProject = () => setNaming(true);
+  const saveNamedCopy = async (name: string) => {
+    setNaming(false);
+    const current = await prepareSwitch(false);
+    if (!current) return;
+    const record = await workspaceStore.createProject(name, workspace);
+    if (!record) {
       trackEvent("action_failed", { action: "project_save", reason: "storage" });
       setNotice("Could not save this project locally.");
       return;
     }
-    setWorkspace(saved.workspace);
     await refreshProjects();
-    setNotice(`Saved ${saved.name}. Changes now update it automatically.`);
-    trackEvent("project", { action: "save", flavor: saved.workspace.project.flavor, files: Object.keys(saved.workspace.project.files).length });
+    if (!current()) return;
+    replaceWorkspace(record.workspace);
+    setNotice(workspaceStore.mode === "memory"
+      ? "Storage is unavailable. Export your project to keep it after this session."
+      : `Saved ${record.name}. Changes now update it automatically.`);
+    trackEvent("project", { action: "save", flavor: record.workspace.project.flavor, files: Object.keys(record.workspace.project.files).length });
+  };
+
+  const returnToDraft = async () => {
+    const current = await prepareSwitch(false);
+    if (!current) return;
+    const draft = await workspaceStore.getDraft();
+    const record = draft?.activeProjectId ? await workspaceStore.getProject(draft.activeProjectId) : null;
+    if (!current()) return;
+    const next = record?.workspace ?? (draft ? { ...draft, activeProjectId: undefined } : defaultWorkspace());
+    saved.current = next;
+    setLinked(false);
+    window.history.replaceState(null, "", "/playground");
+    replaceWorkspace(next);
+    setTelemetryContent({});
+    setNotice(null);
   };
 
   const openGist = async () => {
@@ -1203,13 +1299,15 @@ export default function Playground({ theme, onToggleTheme, isEmbed, tool }: Play
       return;
     }
 
+    const current = await prepareSwitch(false);
+    if (!current) return;
     setNotice("Loading the gist from GitHub…");
     try {
       const project = await loadGistProject(id);
       setTelemetryContent({});
-      setWorkspace(workspaceFromProject(project));
-      clearOutput();
-      setLibraryOpen(false);
+      if (!current()) return;
+      setLinked(true);
+      replaceWorkspace(workspaceFromProject(project));
       window.history.replaceState(null, "", gistHash(id));
       setNotice("Opened the gist. This page's address now links to it.");
       trackEvent("open_gist", { flavor: project.flavor });
@@ -1219,12 +1317,24 @@ export default function Playground({ theme, onToggleTheme, isEmbed, tool }: Play
     }
   };
 
-  const openProject = (project: StoredWorkspaceProject) => {
+  const openProject = async ({ id }: ProjectSummary) => {
+    if (id === workspace.activeProjectId) {
+      setLibraryOpen(false);
+      return;
+    }
+    const current = await prepareSwitch();
+    if (!current) return;
+    const project = await workspaceStore.getProject(id);
+    if (!current()) return;
+    if (!project) {
+      setLibraryOpen(false);
+      setNotice("This project is no longer available. Your current work is unchanged.");
+      await refreshProjects();
+      return;
+    }
     setTelemetryContent({});
     trackEvent("project", { action: "open", flavor: project.workspace.project.flavor, files: Object.keys(project.workspace.project.files).length });
-    setWorkspace(project.workspace);
-    setLibraryOpen(false);
-    clearOutput();
+    replaceWorkspace(project.workspace);
     setNotice(`Opened ${project.name}.`);
   };
 
@@ -1234,6 +1344,7 @@ export default function Playground({ theme, onToggleTheme, isEmbed, tool }: Play
     if (!id || !current) return;
     const name = window.prompt("Project name", current.name)?.trim();
     if (!name) return;
+    if (!(await prepareSwitch(false))) return;
     const renamed = await workspaceStore.renameProject(id, name);
     if (!renamed) {
       trackEvent("action_failed", { action: "project_rename", reason: "storage" });
@@ -1249,6 +1360,7 @@ export default function Playground({ theme, onToggleTheme, isEmbed, tool }: Play
     const id = workspace.activeProjectId;
     const current = projects.find((project) => project.id === id);
     if (!id || !current || !window.confirm(`Delete ${current.name} from this browser?`)) return;
+    if (!(await prepareSwitch(false))) return;
     if (!(await workspaceStore.deleteProject(id))) {
       trackEvent("action_failed", { action: "project_delete", reason: "storage" });
       setNotice("Could not delete this project.");
@@ -1259,7 +1371,9 @@ export default function Playground({ theme, onToggleTheme, isEmbed, tool }: Play
       return untitled;
     });
     await refreshProjects();
-    setNotice("Deleted the named project. The open workspace remains as a draft.");
+    setNotice(keepsDraft && !linked
+      ? "Deleted the named project. The open workspace remains as a draft."
+      : "Deleted the named project. The open workspace is temporary.");
     trackEvent("project", { action: "delete" });
   };
 
@@ -1292,6 +1406,8 @@ export default function Playground({ theme, onToggleTheme, isEmbed, tool }: Play
       const importedName = file.name.toLowerCase().endsWith(PROJECT_EXPORT_EXTENSION)
         ? file.name.slice(0, -PROJECT_EXPORT_EXTENSION.length)
         : file.name;
+      const current = await prepareSwitch();
+      if (!current) return;
       const imported = await workspaceStore.createProject(
         importedName || "Imported project",
         workspaceFromProject(project)
@@ -1301,19 +1417,22 @@ export default function Playground({ theme, onToggleTheme, isEmbed, tool }: Play
         setNotice("Could not save the imported project locally.");
         return;
       }
-      setWorkspace(imported.workspace);
+      if (!current()) return;
+      replaceWorkspace(imported.workspace);
       setTelemetryContent({});
       trackEvent("project", { action: "import", flavor: project.flavor, files: Object.keys(project.files).length });
-      clearOutput();
       await refreshProjects();
-      setNotice(`Imported ${imported.name}.`);
+      setNotice(workspaceStore.mode === "memory"
+        ? "Imported for this session. Export to keep any changes."
+        : `Imported ${imported.name}.`);
     } catch (error) {
       trackEvent("action_failed", { action: "project_import", reason: "read" });
       setNotice(error instanceof Error ? error.message : "Could not import that project.");
     }
   };
 
-  const statusKind = isRunning ? "running" : result ? result.status : "idle";
+  const stale = !!result && !!resultSource && (workspace.project !== resultSource.project || workspace.stdin !== resultSource.stdin);
+  const statusKind = isRunning ? "running" : stale || (syntaxOnly && result?.status === "ok") ? "idle" : result ? result.status : "idle";
   const filePaths = Object.keys(workspace.project.files);
   const projectFiles = new Set(filePaths);
   const activeNamedProject = projects.find((project) => project.id === workspace.activeProjectId);
@@ -1365,6 +1484,7 @@ export default function Playground({ theme, onToggleTheme, isEmbed, tool }: Play
   const compareSelect = (
     <select
       value={compareWith ?? ""}
+      disabled={isRunning}
       onChange={(event) => {
         setCompareFlavor((event.target.value || null) as RuntimeFlavor | null);
         trackEvent("compare", { to: event.target.value || "off" });
@@ -1385,6 +1505,7 @@ export default function Playground({ theme, onToggleTheme, isEmbed, tool }: Play
   const typeModeSelect = (
     <select value={typeMode} onChange={(event) => {
       setTypeMode(event.target.value as LuauTypeMode);
+      if (!isRunning) { ++operation.current; setIsChecking(false); clearOutput(); }
       trackEvent("type_mode", { to: event.target.value });
     }}>
       {typeModeOptions.map((option) => (
@@ -1416,6 +1537,22 @@ export default function Playground({ theme, onToggleTheme, isEmbed, tool }: Play
     void action();
   };
   const isLuau = workspace.project.flavor === "luau";
+  const listingVisible = compact && tool === "bytecode" && showBytecode && (!tabbed || phonePane === "output");
+  const toolAction = !isRunning && (tool === "formatter" || (tool === "type-checker" && isLuau) || listingVisible);
+  const primaryTool = toolAction && (
+    <button type="button" className="button button-primary compact-tool-action"
+      disabled={!editorReady || isFormatting || isChecking || (listingVisible && !bytecodeListing)}
+      onClick={() => {
+        if (listingVisible) void copyOutput();
+        else if (tool === "formatter") {
+          setPhonePane("editor");
+          void formatActiveFile();
+        } else void runCheck();
+      }}>
+      {listingVisible ? (copiedOutput ? "Copied" : "Copy listing") : tool === "formatter" ? "Format" : "Check"}
+    </button>
+  );
+  const saveLabel = saveState && <SaveStatus state={saveState} name={activeNamedProject?.name} />;
 
   return (
     <PlaygroundShell
@@ -1450,12 +1587,12 @@ export default function Playground({ theme, onToggleTheme, isEmbed, tool }: Play
                     <span className="visually-hidden">Runtime</span>
                     {runtimeSelect}
                   </label>
-                  <button className="icon-button text-icon compact-menu-button" type="button" onClick={() => menuRef.current?.showModal()} aria-haspopup="dialog" title="Menu" aria-label="Menu">
-                    <Menu size={19} />
+                  <button className="icon-button text-icon compact-menu-button" type="button" onClick={() => menuRef.current?.showModal()} aria-haspopup="dialog" title="Editor tools" aria-label="Editor tools">
+                    {isEmbed ? <Menu size={19} /> : "Tools"}
                   </button>
                 </>
               )}
-              {runButton}
+              {primaryTool || runButton}
             </div>
             {tabbed && (
               <span className="output-tabs compact-tabs" role="group" aria-label="Show">
@@ -1549,8 +1686,7 @@ export default function Playground({ theme, onToggleTheme, isEmbed, tool }: Play
             <button
               className="button"
               type="button"
-              onClick={runCheck}
-              disabled={isChecking}
+              onClick={runCheck} disabled={isChecking || isRunning}
               title={`${wantsAnalysis ? "Compile and type-check" : "Compile"} all files without running (Ctrl+Shift+Enter)`}
             >
               <ShieldCheck size={16} />
@@ -1576,9 +1712,36 @@ export default function Playground({ theme, onToggleTheme, isEmbed, tool }: Play
         </div>
         )}
 
+        {naming && (
+          <ProjectDialog title="Save as project" onClose={() => setNaming(false)}>
+            <form className="project-save-form" onSubmit={(event) => {
+              event.preventDefault();
+              const name = String(new FormData(event.currentTarget).get("name") ?? "").trim();
+              if (name) void saveNamedCopy(name);
+            }}>
+              <label>Project name<input name="name" required pattern=".*\S.*" defaultValue={defaultProjectName(workspace)} /></label>
+              <div className="project-library-actions">
+                <button className="button button-primary" type="submit">Save project</button>
+                <button className="button" type="button" onClick={() => setNaming(false)}>Cancel</button>
+              </div>
+            </form>
+          </ProjectDialog>
+        )}
+
+        {linked && !isEmbed && (
+          <div className="linked-actions">
+            <span>{activeNamedProject?.name ?? "Temporary workspace"}</span>
+            {!activeNamedProject && <button className="button" type="button" onClick={saveAsProject}>Save a copy</button>}
+            {keepsDraft && <button className="button" type="button" onClick={() => void returnToDraft()}>Return to draft</button>}
+          </div>
+        )}
+
         {notice && (
           <div className="notice" role="status">
             {notice}
+            {fallbackLink && notice === "Select and copy this link." && (
+              <input aria-label="Share link" value={fallbackLink} readOnly onFocus={(event) => event.currentTarget.select()} />
+            )}
             {undoable?.notice === notice && (
               <button className="button notice-action" type="button" onClick={undoLast}>
                 <Undo2 size={15} /> Undo
@@ -1590,7 +1753,8 @@ export default function Playground({ theme, onToggleTheme, isEmbed, tool }: Play
         {!isEmbed && (
           <input
             ref={importRef}
-            className="visually-hidden"
+            hidden
+            tabIndex={-1}
             type="file"
             accept={`application/json,${PROJECT_EXPORT_EXTENSION}`}
             onChange={importProject}
@@ -1630,9 +1794,10 @@ export default function Playground({ theme, onToggleTheme, isEmbed, tool }: Play
                   {typeModeSelect}
                 </label>
               )}
-              {saveState && <SaveStatus state={saveState} />}
-              <button className="icon-button text-icon" type="button" onClick={() => void formatActiveFile()} disabled={isFormatting || !editorReady} title="Format file (Shift+Alt+F)" aria-label="Format file">
+              {saveLabel}
+              <button className={tool === "formatter" && !compact ? "button" : "icon-button text-icon"} type="button" onClick={() => void formatActiveFile()} disabled={isFormatting || !editorReady} title="Format file (Shift+Alt+F)" aria-label="Format file">
                 <WandSparkles size={16} />
+                {tool === "formatter" && !compact && "Format"}
               </button>
               <button className="icon-button text-icon" type="button" onClick={copyInput} title="Copy active file" aria-label="Copy active file">
                 {copiedInput ? <Check size={16} /> : <Copy size={16} />}
@@ -1669,8 +1834,17 @@ export default function Playground({ theme, onToggleTheme, isEmbed, tool }: Play
               )}
               <div className="editor-host" style={{ "--editor-font-size": `${editorOptions.fontSize}px` } as CSSProperties}>
                 {editorReady ? (
-                  <CodeMirror
+                  <FileEditor
+                    key={JSON.stringify([documents.key, workspace.activeFile])}
+                    history={documents.history}
+                    path={workspace.activeFile}
                     ref={editorRef}
+                    onCreateEditor={(view) => {
+                      const jump = pendingJump.current;
+                      if (!jump) return;
+                      pendingJump.current = null;
+                      moveCursor(jump.line, jump.column, view);
+                    }}
                     value={activeCode}
                     height="100%"
                     theme={theme === "dark" ? darkEditorTheme : lightEditorTheme}
@@ -1729,20 +1903,31 @@ export default function Playground({ theme, onToggleTheme, isEmbed, tool }: Play
                   <span className="input-label">Input</span>
                 </button>
               )}
-              <button
-                className="icon-button text-icon"
-                type="button"
-                onClick={copyOutput}
-                disabled={showBytecode ? !bytecodeListing : !result?.chunks.length}
-                title={showBytecode ? "Copy bytecode" : "Copy output"}
-                aria-label={showBytecode ? "Copy bytecode" : "Copy output"}
-              >
-                {copiedOutput ? <Check size={16} /> : <Copy size={16} />}
-              </button>
+              {!listingVisible && (
+                <button
+                  className="icon-button text-icon"
+                  type="button"
+                  onClick={copyOutput}
+                  disabled={showBytecode ? !bytecodeListing : isRunning || !result?.chunks.length}
+                  title={showBytecode ? "Copy bytecode" : "Copy output"}
+                  aria-label={showBytecode ? "Copy bytecode" : "Copy output"}
+                >
+                  {copiedOutput ? <Check size={16} /> : <Copy size={16} />}
+                </button>
+              )}
               {!showBytecode && (
                 <button className="icon-button text-icon output-clear" type="button" onClick={clearOutput} title="Clear output" aria-label="Clear output"><Trash2 size={16} /></button>
               )}
             </div>
+            {!showBytecode && result && (stale || syntaxOnly) && (
+              <div className="result-note" role="status">
+                {stale ? "Out of date. Run or check again." : typeMode === "off" ? (
+                  <>Syntax only · type checking off
+                    <button className="button" type="button" onClick={() => { setTypeMode("strict"); clearOutput(); }}>Enable strict</button>
+                  </>
+                ) : "Syntax only · run Check again for types."}
+              </div>
+            )}
             {showBytecode ? (
               <>
                 <div className="bytecode-options">
@@ -1822,8 +2007,8 @@ export default function Playground({ theme, onToggleTheme, isEmbed, tool }: Play
             onClick={(event) => event.target === event.currentTarget && closeMenu()}
           >
             <div className="compact-menu-header">
-              <strong id="compact-menu-title">Menu</strong>
-              {saveState && <SaveStatus state={saveState} />}
+              <strong id="compact-menu-title">Editor tools</strong>
+              {saveLabel}
               <button className="icon-button text-icon" type="button" onClick={closeMenu} aria-label="Close menu">
                 <X size={18} />
               </button>
@@ -1846,13 +2031,14 @@ export default function Playground({ theme, onToggleTheme, isEmbed, tool }: Play
             <section>
               <h2>Code</h2>
               <div className="menu-grid">
+                {toolAction && <button className="button" type="button" onClick={fromMenu(execute)}><Play size={16} /> Run</button>}
                 <button className="button" type="button" onClick={fromMenu(formatActiveFile)} disabled={isFormatting || !editorReady}>
                   <WandSparkles size={16} /> Format code
                 </button>
                 <button className="button" type="button" onClick={fromMenu(copyInput)}>
                   <Copy size={16} /> Copy code
                 </button>
-                <button className="button" type="button" onClick={fromMenu(runCheck)} disabled={isChecking}>
+                <button className="button" type="button" onClick={fromMenu(runCheck)} disabled={isChecking || isRunning}>
                   <ShieldCheck size={16} /> Check for errors
                 </button>
                 <button
@@ -1883,7 +2069,7 @@ export default function Playground({ theme, onToggleTheme, isEmbed, tool }: Play
                 <span>Text size</span>
                 <select
                   value={editorOptions.fontSize}
-                  onChange={(event) => setEditorOptions((current) => ({ ...current, fontSize: Number(event.target.value) }))}
+                  onChange={(event) => changeEditorOptions({ ...editorOptions, fontSize: Number(event.target.value) })}
                 >
                   {EDITOR_FONT_SIZES.map((size) => (
                     <option key={size} value={size}>
@@ -1896,7 +2082,7 @@ export default function Playground({ theme, onToggleTheme, isEmbed, tool }: Play
                 className={editorOptions.wrap ? "button button-toggle is-on" : "button button-toggle"}
                 type="button"
                 aria-pressed={editorOptions.wrap}
-                onClick={() => setEditorOptions((current) => ({ ...current, wrap: !current.wrap }))}
+                onClick={() => changeEditorOptions({ ...editorOptions, wrap: !editorOptions.wrap })}
               >
                 <WrapText size={16} /> Wrap long lines: {editorOptions.wrap ? "on" : "off"}
               </button>
@@ -1978,21 +2164,41 @@ export default function Playground({ theme, onToggleTheme, isEmbed, tool }: Play
   );
 }
 
+function ProjectDialog({ title, onClose, children }: {
+  title: string;
+  onClose: () => void;
+  children: React.ReactNode;
+}) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useLayoutEffect(() => {
+    const dialog = ref.current!;
+    dialog.showModal();
+    dialog.querySelector("input")?.select();
+    return () => dialog.close();
+  }, []);
+  return (
+    <dialog ref={ref} className="project-library" id="project-library" aria-label={title}
+      onCancel={onClose} onClick={(event) => { if (event.target === event.currentTarget) onClose(); }}>
+      <div>{children}</div>
+    </dialog>
+  );
+}
+
 interface ProjectLibraryProps {
-  projects: StoredWorkspaceProject[];
+  projects: ProjectSummary[];
   activeProjectId?: string;
   activeName?: string;
   onClose: () => void;
   onNew: () => void;
   onOpenGist: () => void;
-  onOpen: (project: StoredWorkspaceProject) => void;
+  onOpen: (project: ProjectSummary) => void;
   onRename: () => void;
   onDelete: () => void;
 }
 
 function ProjectLibrary({ projects, activeProjectId, activeName, onClose, onNew, onOpenGist, onOpen, onRename, onDelete }: ProjectLibraryProps) {
   return (
-    <section className="project-library" id="project-library" role="dialog" aria-label="Local projects">
+    <ProjectDialog title="Local projects" onClose={onClose}>
       <div className="project-library-header">
         <div><strong>Local projects</strong><span>Stored only in this browser</span></div>
         <button className="icon-button text-icon" type="button" onClick={onClose} aria-label="Close projects"><X size={16} /></button>
@@ -2002,7 +2208,11 @@ function ProjectLibrary({ projects, activeProjectId, activeName, onClose, onNew,
         <button className="button" type="button" onClick={onOpenGist} title="Open a GitHub gist of Lua or Luau files, or of a .weblua.json export"><GitHubMark size={15} /> Open gist</button>
         {activeProjectId && <><button className="button" type="button" onClick={onRename}><Pencil size={16} /> Rename</button><button className="button button-danger" type="button" onClick={onDelete}><Trash2 size={16} /> Delete</button></>}
       </div>
-      {activeName && <p className="active-project-note">Editing <strong>{activeName}</strong>; changes save automatically.</p>}
+      {activeName && (
+        <p className="active-project-note">Editing <strong>{activeName}</strong>. {workspaceStore.mode === "memory"
+          ? "Export to keep your work after this session."
+          : "Changes save automatically."}</p>
+      )}
       <div className="project-list">
         {projects.length === 0 ? <p className="empty-projects">Save a workspace to keep it here.</p> : projects.map((project) => (
           <button key={project.id} className={project.id === activeProjectId ? "project-item is-active" : "project-item"} type="button" onClick={() => onOpen(project)}>
@@ -2010,7 +2220,7 @@ function ProjectLibrary({ projects, activeProjectId, activeName, onClose, onNew,
           </button>
         ))}
       </div>
-    </section>
+    </ProjectDialog>
   );
 }
 
@@ -2034,10 +2244,13 @@ function OutputLine({ text, files, onJump }: { text: string; files: ReadonlySet<
   );
 }
 
-function SaveStatus({ state }: { state: SaveState }) {
-  const label = { saving: "Saving…", saved: "Saved in this browser", failed: "Not saved", memory: "Not saved: storage is off" }[state];
-  return <span className={`save-status is-${state}`} role="status">{label}</span>;
+function SaveStatus({ state, name }: { state: SaveState; name?: string }) {
+  const label = { temporary: "Temporary workspace", saving: "Saving…", saved: "Saved in this browser", failed: "Not saved", memory: "Not saved: storage is off" }[state];
+  const text = name ? name + " · " + label : label;
+  return <span className={`save-status is-${state}`} role="status" title={text}>{text}</span>;
 }
+
+const MAX_VISIBLE_CHUNKS = 1000;
 
 function OutputView({ chunks, isRunning, files, onJump }: OutputViewProps) {
   const streamRef = useRef<HTMLPreElement>(null);
@@ -2061,7 +2274,20 @@ function OutputView({ chunks, isRunning, files, onJump }: OutputViewProps) {
   };
 
   // Only errors and Check results carry locations worth linking; plain output stays plain text.
-  return <pre className="output-stream" ref={streamRef} onScroll={trackPin}>{chunks.map((chunk, index) => <span className={`output-line output-${chunk.kind}`} key={`${chunk.kind}-${index}`}>{chunk.kind === "stderr" ? <OutputLine text={chunk.text} files={files} onJump={onJump} /> : chunk.text}{"\n"}</span>)}</pre>;
+  return (
+    <pre className="output-stream" ref={streamRef} onScroll={trackPin}>
+      {chunks.length > MAX_VISIBLE_CHUNKS && (
+        <span className="output-system">
+          Showing the latest 1,000 entries. {isRunning ? "Copy the full log when the run ends." : "Copy output for the full log."}{"\n"}
+        </span>
+      )}
+      {chunks.slice(-MAX_VISIBLE_CHUNKS).map((chunk, index) => (
+        <span className={`output-line output-${chunk.kind}`} key={`${chunk.kind}-${index}`}>
+          {chunk.kind === "stderr" ? <OutputLine text={chunk.text} files={files} onJump={onJump} /> : chunk.text}{"\n"}
+        </span>
+      ))}
+    </pre>
+  );
 }
 
 /** What a run printed, for copying and for comparing runs. */
@@ -2075,7 +2301,7 @@ function programOutput(run: RunResult): string {
 }
 
 function CompareView({ runs, isRunning, files, onJump }: { runs: [RunResult, RunResult] } & Omit<OutputViewProps, "chunks">) {
-  const same = programOutput(runs[0]) === programOutput(runs[1]);
+  const same = !isRunning && programOutput(runs[0]) === programOutput(runs[1]);
   return (
     <div className="compare-output">
       {!isRunning && (

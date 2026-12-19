@@ -39,6 +39,7 @@ export interface LegacyRunRequest extends SnippetPayload {
 }
 
 export interface ProjectRunRequest {
+  gradeLesson?: boolean;
   id: string;
   project: ProjectPayload;
   /** Immutable preset input captured when the run/check begins. */
@@ -68,9 +69,8 @@ export const EXTENDED_RUN_TIMEOUT_MS = 30000;
  *
  * "started" fires once the runtime is loaded and user code is about to
  * execute, so wasm boot time is not charged to the execution budget. "chunk"
- * forwards output as it is produced, which is what lets a stopped or timed-out
- * run still show everything it printed; that output previously died with the
- * terminated worker, exactly when it was most worth reading.
+ * forwards batches of output during execution. The page can keep those
+ * batches even if the worker is terminated on Stop or timeout.
  *
  * Only runs emit progress; checks post a single result.
  */
@@ -119,6 +119,10 @@ export interface CheckResult {
 }
 
 export interface RunResult {
+  /** Emitted by the lesson's appended checks, independently of stdout. */
+  passedChecks?: number;
+  /** The worker already delivered this prefix through progress messages. */
+  streamedCount?: number;
   id: string;
   status: RunStatus;
   flavor: RuntimeFlavor;

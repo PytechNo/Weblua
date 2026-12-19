@@ -2,14 +2,19 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { Article, Compare, ToolGuide } from "./components/Articles";
 import { plainText } from "./components/Code";
 import { Landing } from "./components/Landing";
+import { NotFound } from "./components/SiteFrame";
 import { PlaygroundShell } from "./components/PlaygroundShell";
 import Tools from "./components/Tools";
-import { type ArticleHub, type ArticlePage, articleHubs, CONTENT_UPDATED, guidePages } from "./lib/articles";
+import { type ArticleHub, type ArticlePage, articleHubs, guidePages } from "./lib/articles";
 import { type ArticleSection, isComparePage, isStandaloneTool, TOOL_PATHS, type ToolPage } from "./lib/routes";
 
 export { articleHubs, guidePages, TOOL_PATHS };
 
 const noop = () => {};
+
+export function renderNotFound(): string {
+  return renderToStaticMarkup(<NotFound theme="dark" onToggleTheme={noop} />);
+}
 
 /**
  * Build-time entry used by scripts/postbuild.mjs to bake the landing page
@@ -81,7 +86,7 @@ function techArticle(page: ArticlePage, path: string, type = "TechArticle"): Nod
     mainEntityOfPage: url,
     inLanguage: "en",
     datePublished: PUBLISHED,
-    dateModified: CONTENT_UPDATED,
+    dateModified: page.updated,
     author: publisher,
     publisher,
     ...(page.minutes ? { timeRequired: `PT${page.minutes}M` } : {})

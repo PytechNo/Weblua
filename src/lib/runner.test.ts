@@ -102,6 +102,19 @@ describe("run handles", () => {
     expect(worker().terminated).toBe(true);
   });
 
+  it("joins streamed batches with the final error exactly once", async () => {
+    const handle = runProject(project);
+    const id = handle.id;
+    for (const text of ["one", "two"]) {
+      worker().emit({ type: "chunk", id, chunks: [{ kind: "stdout", text }] });
+    }
+    worker().emit({
+      id, status: "error", durationMs: 2, flavor: "lua54", streamedCount: 2,
+      chunks: [{ kind: "stderr", text: "oops" }]
+    });
+    expect(textOf(await handle.result)).toEqual(["one", "two", "oops"]);
+  });
+
   it("keeps what a stopped run printed", async () => {
     const handle = runProject(project);
 
